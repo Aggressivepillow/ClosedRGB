@@ -19,6 +19,8 @@ struct Effect {
     EffectType type = EffectType::Static;
     Color color{114, 140, 217};
     float speed = 1.0f;
+    float brightness = 1.0f;   // 0.0 – 1.0
+    bool reverse = false;      // reverse animation direction
     std::string name = "Static";
 
     static Effect StaticColor(Color c) {
@@ -27,6 +29,8 @@ struct Effect {
         e.color = c;
         e.name = "Static";
         e.speed = 1.0f;
+        e.brightness = 1.0f;
+        e.reverse = false;
         return e;
     }
 };
@@ -35,5 +39,6 @@ class EffectManager {
 public:
     static std::vector<Effect> GetBuiltInEffects();
     static Effect GetDefault();
-    static Effect Create(EffectType type, Color color = Color(114, 140, 217), float speed = 1.0f);
+    static Effect Create(EffectType type, Color color = Color(114, 140, 217),
+                         float speed = 1.0f, float brightness = 1.0f, bool reverse = false);
 };
