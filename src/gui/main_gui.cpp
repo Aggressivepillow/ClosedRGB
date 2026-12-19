@@ -16,6 +16,7 @@
 #include "ScreenLayout.h"
 #include "Effect.h"
 #include "Profile.h"
+#include "Config.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -77,7 +78,7 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(1100, 760, "ClosedRGB", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1200, 800, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -97,10 +98,17 @@ int main(int, char**) {
     manager.LoadDefaults();
     manager.ApplyDefaults();
 
+    // Load last profile on startup if present
+    std::string lastProfile = Config::GetLastProfile();
+    if (!lastProfile.empty()) {
+        manager.LoadAndApplyProfile(lastProfile + ".profile");
+    }
+
     float globalColor[3] = {0.72f, 0.55f, 0.85f};
     int selected = -1;
     bool autoUpdateScreen = true;
     bool autoUpdateEffects = true;
+    bool loadLastOnStartup = !lastProfile.empty();
     double lastScreenUpdate = 0.0;
 
     auto effects = EffectManager::GetBuiltInEffects();
@@ -108,6 +116,7 @@ int main(int, char**) {
     float globalBrightness = 1.0f;
     float globalHue = 0.0f;
     float globalSaturation = 1.0f;
+    float globalSpeed = 1.0f;
     bool globalReverse = false;
     char profileName[64] = "MyProfile";
 
@@ -127,6 +136,8 @@ int main(int, char**) {
         Metric::RamUsage, Metric::RamTemp, Metric::RamClock,
         Metric::LiquidTemp, Metric::PumpRpm, Metric::Fps
     };
+
+    bool showLog = false;
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -157,6 +168,10 @@ int main(int, char**) {
                 manager.ApplyDefaults();
             }
         }
+        ImGui::SameLine();
+        if (ImGui::Button(showLog ? "Hide Log" : "Show Log")) {
+            showLog = !showLog;
+        }
         ImGui::Separator();
 
         ImGui::BeginChild("devices", ImVec2(420, 0), true);
@@ -179,6 +194,7 @@ int main(int, char**) {
                     e.brightness = globalBrightness;
                     e.hue = globalHue;
                     e.saturation = globalSaturation;
+                    e.speed = globalSpeed;
                     e.reverse = globalReverse;
                     manager.SetAllEffect(e);
                 }
@@ -196,6 +212,16 @@ int main(int, char**) {
         if (ImGui::SliderFloat("Saturation", &globalSaturation, 0.0f, 1.0f)) {
             manager.SetAllSaturation(globalSaturation);
         }
+        if (ImGui::SliderFloat("Speed", &globalSpeed, 0.1f, 5.0f)) {
+            // Speed is stored on the effect; re-apply current effect with new speed
+            Effect e = effects[globalEffect];
+            e.brightness = globalBrightness;
+            e.hue = globalHue;
+            e.saturation = globalSaturation;
+            e.speed = globalSpeed;
+            e.reverse = globalReverse;
+            manager.SetAllEffect(e);
+        }
         if (ImGui::Checkbox("Reverse", &globalReverse)) {
             manager.SetAllReverse(globalReverse);
         }
@@ -206,10 +232,25 @@ int main(int, char**) {
         ImGui::InputText("Name", profileName, sizeof(profileName));
         if (ImGui::Button("Save Profile")) {
             manager.SaveProfile(std::string(profileName) + ".profile", profileName);
+            Config::SetLastProfile(profileName);
         }
         ImGui::SameLine();
         if (ImGui::Button("Load Profile")) {
             manager.LoadAndApplyProfile(std::string(profileName) + ".profile");
+            Config::SetLastProfile(profileName);
+        }
+        ImGui::Checkbox("Load last profile on startup", &loadLastOnStartup);
+
+        ImGui::Spacing();
+        if (ImGui::Button("Export Config")) {
+            Config::ExportAll("closedrgb_export.cfg");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Import Config")) {
+            if (Config::ImportAll("closedrgb_export.cfg")) {
+                manager.LoadDefaults();
+                manager.ApplyDefaults();
+            }
         }
 
         ImGui::Spacing();
@@ -258,6 +299,7 @@ int main(int, char**) {
                         e.brightness = current.brightness;
                         e.hue = current.hue;
                         e.saturation = current.saturation;
+                        e.speed = current.speed;
                         e.reverse = current.reverse;
                         manager.SetEffect(selected, e);
                     }
@@ -364,10 +406,25 @@ int main(int, char**) {
 
         if (screenTexture != 0) {
             ImGui::Image((ImTextureID)(intptr_t)screenTexture,
-                         ImVec2(ScreenRenderer::Width * 1.5f, ScreenRenderer::Height * 1.5f));
+                         ImVec2(ScreenRenderer::Width * 1.2f, ScreenRenderer::Height * 1.2f));
         } else {
             ImGui::TextDisabled("No frame yet");
         }
+
+        if (showLog) {
+            ImGui::Separator();
+            ImGui::Text("Log");
+            auto lines = LogBuffer::GetRecent(30);
+            ImGui::BeginChild("logview", ImVec2(0, 150), true);
+            for (const auto& line : lines) {
+                ImGui::TextUnformatted(line.c_str());
+            }
+            ImGui::EndChild();
+            if (ImGui::Button("Clear Log")) {
+                LogBuffer::Clear();
+            }
+        }
+
         ImGui::EndChild();
 
         ImGui::End();
