@@ -1,8 +1,8 @@
 #include "DeviceManager.h"
 #include "Logger.h"
-#include "controllers/GigabyteController.h"
-#include "controllers/GSkillController.h"
-#include "controllers/CorsairCommanderController.h"
+#include "controllers/GigabyteIT5711.h"
+#include "controllers/ENE_DRAM.h"
+#include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/RyujinLCDController.h"
 #include "Config.h"
 #include <iostream>
@@ -12,9 +12,11 @@ void DeviceManager::DetectDevices() {
     effectEngines_.clear();
     currentEffects_.clear();
 
-    devices_.push_back(std::make_unique<GigabyteController>());
-    devices_.push_back(std::make_unique<GSkillController>());
-    devices_.push_back(std::make_unique<CorsairCommanderController>());
+    // Real devices from OpenRGB screenshots
+    devices_.push_back(std::make_unique<GigabyteIT5711>());
+    devices_.push_back(std::make_unique<ENE_DRAM>(0x70));
+    devices_.push_back(std::make_unique<ENE_DRAM>(0x72));
+    devices_.push_back(std::make_unique<CorsairCommanderCoreXT>());
     devices_.push_back(std::make_unique<RyujinLCDController>());
 
     for (size_t i = 0; i < devices_.size(); ++i) {
@@ -28,7 +30,7 @@ void DeviceManager::DetectDevices() {
         defaultColors_.assign(devices_.size(), Color(114, 140, 217));
     }
 
-    LOG_INFO("Detection complete. " << devices_.size() << " device(s) found (placeholders).");
+    LOG_INFO("Detection complete. " << devices_.size() << " device(s) registered.");
 }
 
 void DeviceManager::SetAllColor(uint8_t r, uint8_t g, uint8_t b) {
