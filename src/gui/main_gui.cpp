@@ -5,12 +5,15 @@
 #include <stdio.h>
 #include <vector>
 #include <cstdint>
+#include <string>
 
 #include "DeviceManager.h"
 #include "Color.h"
 #include "Logger.h"
 #include "controllers/RyujinLCDController.h"
 #include "ScreenRenderer.h"
+#include "Effect.h"
+#include "Profile.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -51,7 +54,6 @@ static void ApplyTheme() {
     style.GrabRounding   = 4.0f;
 }
 
-// Simple texture helper for the screen preview
 static GLuint screenTexture = 0;
 static void UpdateScreenTexture(const std::vector<uint8_t>& rgb) {
     if (screenTexture == 0) {
@@ -73,7 +75,7 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(1100, 700, "ClosedRGB", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1100, 720, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -96,7 +98,12 @@ int main(int, char**) {
     float globalColor[3] = {0.72f, 0.55f, 0.85f};
     int selected = -1;
     bool autoUpdateScreen = true;
+    bool autoUpdateEffects = true;
     double lastScreenUpdate = 0.0;
+
+    auto effects = EffectManager::GetBuiltInEffects();
+    int currentEffect = 0;
+    char profileName[64] = "MyProfile";
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -129,7 +136,6 @@ int main(int, char**) {
         }
         ImGui::Separator();
 
-        // Left side: devices
         ImGui::BeginChild("devices", ImVec2(420, 0), true);
         ImGui::Text("All Devices");
         if (ImGui::ColorEdit3("##global", globalColor)) {
@@ -137,6 +143,45 @@ int main(int, char**) {
                 static_cast<uint8_t>(globalColor[0] * 255),
                 static_cast<uint8_t>(globalColor[1] * 255),
                 static_cast<uint8_t>(globalColor[2] * 255));
+        }
+
+        ImGui::Spacing();
+        ImGui::Text("Effect");
+        if (ImGui::BeginCombo("##effect", effects[currentEffect].name.c_str())) {
+            for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
+                bool isSelected = (currentEffect == i);
+                if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
+                    currentEffect = i;
+                    manager.SetAllEffect(effects[i]);
+                }
+                if (isSelected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
+
+        ImGui::Spacing();
+        ImGui::Text("Profile");
+        ImGui::InputText("Name", profileName, sizeof(profileName));
+        if (ImGui::Button("Save Profile")) {
+            Profile p;
+            p.name = profileName;
+            const auto& devices = manager.GetDevices();
+            for (const auto& d : devices) {
+                DeviceState s;
+                s.deviceName = d->GetName();
+                s.color = Color(114, 140, 217);
+                s.effect = effects[currentEffect];
+                p.devices.push_back(s);
+            }
+            ProfileManager::Save(std::string(profileName) + ".profile", p);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Load Profile")) {
+            Profile p;
+            if (ProfileManager::Load(std::string(profileName) + ".profile", p)) {
+                LOG_INFO("Loaded profile " << p.name);
+            }
         }
 
         ImGui::Spacing();
@@ -171,10 +216,9 @@ int main(int, char**) {
 
         ImGui::SameLine();
 
-        // Right side: Ryujin screen preview
         ImGui::BeginChild("preview", ImVec2(0, 0), true);
         ImGui::Text("Ryujin II Screen Preview");
-        ImGui::Checkbox("Auto update", &autoUpdateScreen);
+        ImGui::Checkbox("Auto update screen", &autoUpdateScreen);
         ImGui::SameLine();
         if (ImGui::Button("Update Now")) {
             for (const auto& d : devices) {
@@ -185,7 +229,6 @@ int main(int, char**) {
             }
         }
 
-        // Auto-update every ~1 second
         double now = glfwGetTime();
         if (autoUpdateScreen && (now - lastScreenUpdate) > 1.0) {
             for (const auto& d : devices) {
@@ -195,6 +238,10 @@ int main(int, char**) {
                 }
             }
             lastScreenUpdate = now;
+        }
+
+        if (autoUpdateEffects) {
+            manager.UpdateEffects();
         }
 
         if (screenTexture != 0) {
