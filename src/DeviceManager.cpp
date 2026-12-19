@@ -10,6 +10,7 @@
 void DeviceManager::DetectDevices() {
     devices_.clear();
     effectEngines_.clear();
+    currentEffects_.clear();
 
     devices_.push_back(std::make_unique<GigabyteController>());
     devices_.push_back(std::make_unique<GSkillController>());
@@ -18,7 +19,9 @@ void DeviceManager::DetectDevices() {
 
     for (size_t i = 0; i < devices_.size(); ++i) {
         effectEngines_.push_back(std::make_unique<EffectEngine>());
-        effectEngines_.back()->SetEffect(EffectManager::GetDefault());
+        Effect def = EffectManager::GetDefault();
+        effectEngines_.back()->SetEffect(def);
+        currentEffects_.push_back(def);
     }
 
     if (defaultColors_.size() != devices_.size()) {
@@ -39,7 +42,9 @@ void DeviceManager::SetAllColor(uint8_t r, uint8_t g, uint8_t b) {
             defaultColors_[i] = Color(r, g, b);
         }
         if (i < effectEngines_.size()) {
-            effectEngines_[i]->SetEffect(Effect::StaticColor(Color(r, g, b)));
+            Effect e = Effect::StaticColor(Color(r, g, b));
+            effectEngines_[i]->SetEffect(e);
+            currentEffects_[i] = e;
         }
     }
 }
@@ -57,6 +62,9 @@ void DeviceManager::ListDevices() const {
                   << " (" << device->GetType() << ")";
         if (i < defaultColors_.size()) {
             std::cout << "  default=" << defaultColors_[i].ToHex();
+        }
+        if (i < currentEffects_.size()) {
+            std::cout << "  effect=" << currentEffects_[i].name;
         }
         std::cout << "\n";
     }
@@ -94,7 +102,9 @@ void DeviceManager::ApplyDefaults() {
         const Color& c = defaultColors_[i];
         devices_[i]->SetColor(c.r, c.g, c.b);
         if (i < effectEngines_.size()) {
-            effectEngines_[i]->SetEffect(Effect::StaticColor(c));
+            Effect e = Effect::StaticColor(c);
+            effectEngines_[i]->SetEffect(e);
+            currentEffects_[i] = e;
         }
     }
     LOG_INFO("Applied default colors");
@@ -103,12 +113,14 @@ void DeviceManager::ApplyDefaults() {
 void DeviceManager::SetEffect(int deviceIndex, const Effect& effect) {
     if (deviceIndex < 0 || deviceIndex >= static_cast<int>(effectEngines_.size())) return;
     effectEngines_[deviceIndex]->SetEffect(effect);
+    currentEffects_[deviceIndex] = effect;
     LOG_INFO("Effect set on device " << deviceIndex << ": " << effect.name);
 }
 
 void DeviceManager::SetAllEffect(const Effect& effect) {
-    for (auto& eng : effectEngines_) {
-        eng->SetEffect(effect);
+    for (size_t i = 0; i < effectEngines_.size(); ++i) {
+        effectEngines_[i]->SetEffect(effect);
+        currentEffects_[i] = effect;
     }
     LOG_INFO("Effect set on all devices: " << effect.name);
 }
@@ -118,4 +130,43 @@ void DeviceManager::UpdateEffects() {
         Color c = effectEngines_[i]->Update();
         devices_[i]->SetColor(c.r, c.g, c.b);
     }
+}
+
+Effect DeviceManager::GetEffect(int deviceIndex) const {
+    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) {
+        return EffectManager::GetDefault();
+    }
+    return currentEffects_[deviceIndex];
+}
+
+bool DeviceManager::SaveProfile(const std::string& path, const std::string& name) const {
+    Profile p;
+    p.name = name;
+    for (size_t i = 0; i < devices_.size(); ++i) {
+        DeviceState s;
+        s.deviceName = devices_[i]->GetName();
+        s.color = (i < defaultColors_.size()) ? defaultColors_[i] : Color(114, 140, 217);
+        s.effect = (i < currentEffects_.size()) ? currentEffects_[i] : EffectManager::GetDefault();
+        p.devices.push_back(s);
+    }
+    return ProfileManager::Save(path, p);
+}
+
+bool DeviceManager::LoadAndApplyProfile(const std::string& path) {
+    Profile p;
+    if (!ProfileManager::Load(path, p)) return false;
+
+    for (size_t i = 0; i < devices_.size() && i < p.devices.size(); ++i) {
+        const auto& state = p.devices[i];
+        devices_[i]->SetColor(state.color.r, state.color.g, state.color.b);
+        if (i < defaultColors_.size()) {
+            defaultColors_[i] = state.color;
+        }
+        if (i < effectEngines_.size()) {
+            effectEngines_[i]->SetEffect(state.effect);
+            currentEffects_[i] = state.effect;
+        }
+    }
+    LOG_INFO("Applied profile '" << p.name << "'");
+    return true;
 }
