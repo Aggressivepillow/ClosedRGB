@@ -28,19 +28,23 @@ include/
   Logger.h                 Simple logging macros
   Platform.h               Elevation / platform helpers
   Config.h                 Simple profile save/load
+  Effect.h                 Effect types and built-ins
+  EffectEngine.h           Time-based effect updates
   SystemStats.h            Stats provider interface
+  StatsSource.h            Real stats source stub
   ScreenRenderer.h         Ryujin frame generator
+  Profile.h                Named profiles
   controllers/
-    GigabyteController.h
-    GSkillController.h
-    CorsairCommanderController.h
-    RyujinLCDController.h
 src/
   main.cpp                 CLI
   DeviceManager.cpp
   Config.cpp
+  Effect.cpp
+  EffectEngine.cpp
   SystemStats.cpp
+  StatsSource.cpp
   ScreenRenderer.cpp
+  Profile.cpp
   controllers/
   gui/main_gui.cpp         ImGui GUI (dark grey + lilac)
 tests/
@@ -66,13 +70,16 @@ Future: zones, LED counts, brightness, etc.
 - Applies colors
 - Saves / loads default colors (`defaults.cfg`)
 
+### EffectEngine
+Advances effects over time (Static, Breathing, ColorCycle, Off) and returns the current color.
+
 ### SystemStats + ScreenRenderer
-- Stats provider (stub now, real later)
+- Stats provider (stub or RealStatsSource)
 - Renders a 320x240 stats frame for the Ryujin II
 - GUI can preview the frame
 
-### Config
-Simple text-based profile storage. Can be replaced with JSON later.
+### Config / Profile
+Simple text-based storage for defaults and named profiles.
 
 ## Hardware Access
 - **USB** (Commander Core XT, Ryujin): hidapi
@@ -88,14 +95,15 @@ Simple text-based profile storage. Can be replaced with JSON later.
 ## Current Status
 - CLI + GUI skeleton working
 - Placeholder devices registered
-- Default color save/load
+- Default color save/load + named profiles
+- Effect engine with basic timing
 - Ryujin screen renderer + GUI preview (stub stats)
-- Tests for color, config, and device detection
+- Tests for color, config, effects, effect engine, and device detection
 - Real protocol implementations still pending device IDs / testing
 
 ## Next Logical Steps
-- Real system stats source
+- Wire EffectEngine into device updates
+- Real system stats source (LibreHardwareMonitor or similar)
 - USB frame upload for Ryujin II once protocol is known
 - Extract specific OpenRGB controllers for Gigabyte / ENE / Commander Core XT
-- Named profiles
-- Simple effects (static, breathing, etc.)
+- GUI controls for effects and profiles
