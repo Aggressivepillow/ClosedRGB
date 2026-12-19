@@ -75,7 +75,7 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(1100, 720, "ClosedRGB", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1100, 740, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -103,6 +103,8 @@ int main(int, char**) {
 
     auto effects = EffectManager::GetBuiltInEffects();
     int globalEffect = 0;
+    float globalBrightness = 1.0f;
+    bool globalReverse = false;
     char profileName[64] = "MyProfile";
 
     while (!glfwWindowShouldClose(window)) {
@@ -152,11 +154,21 @@ int main(int, char**) {
                 bool isSelected = (globalEffect == i);
                 if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
                     globalEffect = i;
-                    manager.SetAllEffect(effects[i]);
+                    Effect e = effects[i];
+                    e.brightness = globalBrightness;
+                    e.reverse = globalReverse;
+                    manager.SetAllEffect(e);
                 }
                 if (isSelected) ImGui::SetItemDefaultFocus();
             }
             ImGui::EndCombo();
+        }
+
+        if (ImGui::SliderFloat("Brightness", &globalBrightness, 0.0f, 1.0f)) {
+            manager.SetAllBrightness(globalBrightness);
+        }
+        if (ImGui::Checkbox("Reverse", &globalReverse)) {
+            manager.SetAllReverse(globalReverse);
         }
         ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
 
@@ -199,7 +211,6 @@ int main(int, char**) {
                     static_cast<uint8_t>(deviceColor[2] * 255));
             }
 
-            ImGui::Text("Device Effect");
             Effect current = manager.GetEffect(selected);
             int deviceEffectIdx = 0;
             for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
@@ -208,15 +219,29 @@ int main(int, char**) {
                     break;
                 }
             }
+
+            ImGui::Text("Device Effect");
             if (ImGui::BeginCombo("##deviceeffect", effects[deviceEffectIdx].name.c_str())) {
                 for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
                     bool isSelected = (deviceEffectIdx == i);
                     if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
-                        manager.SetEffect(selected, effects[i]);
+                        Effect e = effects[i];
+                        e.brightness = current.brightness;
+                        e.reverse = current.reverse;
+                        manager.SetEffect(selected, e);
                     }
                     if (isSelected) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
+            }
+
+            float devBright = current.brightness;
+            if (ImGui::SliderFloat("Dev Brightness", &devBright, 0.0f, 1.0f)) {
+                manager.SetBrightness(selected, devBright);
+            }
+            bool devRev = current.reverse;
+            if (ImGui::Checkbox("Dev Reverse", &devRev)) {
+                manager.SetReverse(selected, devRev);
             }
         }
         ImGui::EndChild();
