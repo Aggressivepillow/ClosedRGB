@@ -1,0 +1,37 @@
+# Effects
+
+ClosedRGB supports several built-in effects. Each effect has a speed multiplier (default values shown).
+
+## Available Effects
+
+| Name          | Type         | Default Speed | Description                              |
+|---------------|--------------|---------------|------------------------------------------|
+| Static        | Static       | 1.0           | Solid color                              |
+| Breathing     | Breathing    | 1.0           | Smooth pulse of the selected color       |
+| Color Cycle   | ColorCycle   | 0.5           | Cycles through the hue spectrum          |
+| Starlight     | Starlight    | 1.5           | Occasional bright twinkles               |
+| Raindrops     | Raindrops    | 1.2           | Soft falling intensity pulses            |
+| Wave          | Wave         | 0.8           | Shifting color intensity                 |
+| Spectrum      | Spectrum     | 0.6           | Smooth rainbow shift                     |
+| Off           | Off          | 0.0           | Turns lighting off                       |
+
+## Speed
+- Higher speed = faster animation.
+- Speed is stored per effect and can be changed in code or future UI.
+- CLI currently uses the default speeds. GUI can be extended to expose a speed slider.
+
+## Usage
+
+**CLI**
+```
+effect Breathing
+effect 0 Starlight
+effect Spectrum
+```
+
+**GUI**
+- Global effect dropdown
+- Per-device effect dropdown (when a device is selected)
+- Auto-update checkbox drives the animation
+
+Effects are applied through `EffectEngine` and pushed to devices via `DeviceManager::UpdateEffects()`.
