@@ -35,6 +35,11 @@ Devices detected by OpenRGB (PawnIO + admin). These are the ones targeted for Cl
 - **VID:PID:** `048D:5711`
 - **Location:** HID `\\?\HID#VID_048D&PID_5711&MI_01&Col02#...`
 
+## Lian Li Mirror Fan
+- Connected to the motherboard ARGB header (or GPU LED header).
+- Controlled through the motherboard controller (IT5711), not the Lian Li Uni Hub.
+- Will follow whatever color/effect is sent to that ARGB header.
+
 ## Not Detected
 - **RX 9070 XT** — did not appear in OpenRGB. Likely needs a newer OpenRGB pipeline build or a different controller path.
 
@@ -43,3 +48,4 @@ Devices detected by OpenRGB (PawnIO + admin). These are the ones targeted for Cl
 - Ryujin II LCD is not listed here; it requires a separate USB capture for the screen protocol.
 - SMBus devices (ENE DRAM) require PawnIO + admin on Windows.
 - 4 RAM sticks → 2 OpenRGB devices is expected behavior.
+- Mirror fan on ARGB header = controlled via motherboard, not Uni Hub.
