@@ -34,18 +34,47 @@ static void DrawText(std::vector<uint8_t>& frame, int x, int y,
     }
 }
 
-static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats) {
-    std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
+static void ApplyVariantStyle(ScreenStyle& style, ROGVariant variant) {
+    switch (variant) {
+        case ROGVariant::Classic:
+            style.logoText = "ROG";
+            style.bgR = 8; style.bgG = 8; style.bgB = 16;
+            break;
+        case ROGVariant::Minimal:
+            style.logoText = "";
+            style.bgR = 12; style.bgG = 12; style.bgB = 18;
+            break;
+        case ROGVariant::Neon:
+            style.logoText = "NEON";
+            style.bgR = 4; style.bgG = 2; style.bgB = 12;
+            break;
+        case ROGVariant::DarkGrid:
+            style.logoText = "GRID";
+            style.bgR = 2; style.bgG = 2; style.bgB = 6;
+            break;
+        case ROGVariant::Soft:
+            style.logoText = "SOFT";
+            style.bgR = 18; style.bgG = 16; style.bgB = 28;
+            break;
+    }
+}
 
-    // Dark background matching the photo
-    FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 8, 8, 16);
+static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats, const ScreenStyle& style) {
+    ScreenStyle s = style;
+    ApplyVariantStyle(s, s.rogVariant);
+
+    std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
+    FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, s.bgR, s.bgG, s.bgB);
 
     // Grid lines
+    uint8_t gridR = static_cast<uint8_t>(s.bgR + 30);
+    uint8_t gridG = static_cast<uint8_t>(s.bgG + 30);
+    uint8_t gridB = static_cast<uint8_t>(s.bgB + 40);
     for (int x = 0; x < ScreenRenderer::Width; x += 80) {
-        FillRect(frame, x, 0, 1, ScreenRenderer::Height, 40, 40, 60);
+        FillRect(frame, x, 0, 1, ScreenRenderer::Height, gridR, gridG, gridB);
     }
     for (int y = 0; y < ScreenRenderer::Height; y += 60) {
-        FillRect(frame, 0, y, ScreenRenderer::Width, 1, 40, 40, 60);
+        FillRect(frame, 0, y, ScreenRenderer::Width, 1, gridR, gridG, gridB);
     }
 
     // Top-left: CPU temp
@@ -53,7 +82,7 @@ static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats) {
     DrawText(frame, 16, 10, "CPU", 200, 220, 255, 0.9f);
     DrawText(frame, 16, 32, std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, 1.6f);
 
-    // Date/time under temp
+    // Date/time
     auto now = std::chrono::system_clock::now();
     auto tt = std::chrono::system_clock::to_time_t(now);
     std::tm tm = *std::localtime(&tt);
@@ -81,23 +110,22 @@ static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats) {
     DrawText(frame, 170, 156, "FPS", 180, 180, 200, 0.9f);
     DrawText(frame, 170, 180, std::to_string(static_cast<int>(stats.fps)), 255, 255, 255, 1.5f);
 
-    // Small ROG-style accent
-    DrawText(frame, 16, 120, "ROG", 160, 100, 200, 0.8f);
+    // Custom logo
+    if (!s.logoText.empty()) {
+        uint8_t logoR = 160, logoG = 100, logoB = 200;
+        if (s.rogVariant == ROGVariant::Neon) { logoR = 0; logoG = 255; logoB = 200; }
+        if (s.rogVariant == ROGVariant::Soft) { logoR = 180; logoG = 160; logoB = 220; }
+        DrawText(frame, 16, 120, s.logoText, logoR, logoG, logoB, 0.9f);
+    }
 
     return frame;
 }
 
 std::vector<ScreenLayout> ScreenLayoutManager::GetAvailable() {
     return {
-        ScreenLayout::Stats,
-        ScreenLayout::Clock,
-        ScreenLayout::Minimal,
-        ScreenLayout::Bars,
-        ScreenLayout::Waveform,
-        ScreenLayout::CustomText,
-        ScreenLayout::CustomMix,
-        ScreenLayout::Gauges,
-        ScreenLayout::Dials,
+        ScreenLayout::Stats, ScreenLayout::Clock, ScreenLayout::Minimal,
+        ScreenLayout::Bars, ScreenLayout::Waveform, ScreenLayout::CustomText,
+        ScreenLayout::CustomMix, ScreenLayout::Gauges, ScreenLayout::Dials,
         ScreenLayout::ROGGrid
     };
 }
@@ -132,11 +160,7 @@ std::string ScreenLayoutManager::GetFontName(FontStyle font) {
 }
 
 std::vector<FontStyle> ScreenLayoutManager::GetFonts() {
-    return {
-        FontStyle::Block, FontStyle::Thin, FontStyle::Bold,
-        FontStyle::Pixel, FontStyle::Wide, FontStyle::Tall,
-        FontStyle::FreeFontMode
-    };
+    return {FontStyle::Block, FontStyle::Thin, FontStyle::Bold, FontStyle::Pixel, FontStyle::Wide, FontStyle::Tall, FontStyle::FreeFontMode};
 }
 
 std::vector<GaugeStyle> ScreenLayoutManager::GetGauges() {
@@ -152,6 +176,21 @@ std::string ScreenLayoutManager::GetGaugeName(GaugeStyle g) {
         case GaugeStyle::Needle: return "Needle";
     }
     return "Arc";
+}
+
+std::vector<ROGVariant> ScreenLayoutManager::GetROGVariants() {
+    return {ROGVariant::Classic, ROGVariant::Minimal, ROGVariant::Neon, ROGVariant::DarkGrid, ROGVariant::Soft};
+}
+
+std::string ScreenLayoutManager::GetROGVariantName(ROGVariant v) {
+    switch (v) {
+        case ROGVariant::Classic: return "Classic";
+        case ROGVariant::Minimal: return "Minimal";
+        case ROGVariant::Neon: return "Neon";
+        case ROGVariant::DarkGrid: return "Dark Grid";
+        case ROGVariant::Soft: return "Soft";
+    }
+    return "Classic";
 }
 
 std::string ScreenLayoutManager::GetMetricName(Metric m) {
@@ -177,10 +216,9 @@ std::vector<uint8_t> ScreenLayoutManager::Render(ScreenLayout layout, const Syst
                                                  const std::set<Metric>& selected,
                                                  const ScreenStyle& style) {
     if (layout == ScreenLayout::ROGGrid) {
-        return RenderROGGrid(stats);
+        return RenderROGGrid(stats, style);
     }
 
-    // Fallback simple render for other layouts
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 14, 14, 18);
     DrawText(frame, 20, 40, ScreenLayoutManager::GetName(layout), 180, 180, 190, 1.2f);
