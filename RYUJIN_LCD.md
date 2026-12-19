@@ -1,29 +1,30 @@
 # ASUS Ryujin II LCD — Custom Screen Plan
 
-Goal: Drive one or more 3.5" LCD screens with our own live stats without Armoury Crate.
+Goal: Drive the single 3.5" LCD with different animated layouts without Armoury Crate.
 
-## Multi-display support
-- Each Ryujin is a separate `RyujinLCDController` instance (identified by instance ID).
-- Names appear as "ASUS Ryujin II LCD" and "ASUS Ryujin II LCD #2", etc.
-- Each instance has its own screen frame and can be updated independently.
-- Current detection registers two instances for testing.
+## Screen Layouts
+You can swap between these layouts at any time:
+
+| Layout       | Description                              |
+|--------------|------------------------------------------|
+| Stats        | CPU/GPU/liquid/pump with lilac header    |
+| Clock        | Large time + date + CPU temp             |
+| Minimal      | Just temps and pump RPM                  |
+| Bars         | Horizontal usage/temp bars               |
+| Waveform     | Animated CPU/GPU usage waves             |
+| Custom Text  | User-defined text + CPU temp             |
 
 ## Current Status
-- Placeholder controllers are registered.
+- Single Ryujin II placeholder controller.
+- Layout can be changed via `SetLayout()`.
 - System stats provider (stub with animated fake data).
-- Basic screen renderer generates a 320x240 RGB frame with CPU/GPU/liquid/pump info.
-- CLI command `screen` updates all Ryujin instances.
-- GUI can preview the last updated frame (currently shows the most recently updated one).
+- CLI command `screen` updates the current layout.
+- GUI can preview the active layout.
 
 ## What is still needed
 1. Exact USB interface and protocol for pushing frames to the Ryujin II LCD.
 2. Real system stats source (LibreHardwareMonitor, PDH, or similar).
-3. Actual USB transfer of the rendered frame per instance.
-4. GUI multi-preview layout (side-by-side or selectable).
+3. Actual USB transfer of the rendered frame.
+4. GUI dropdown to select the active layout and set custom text.
 
-## Known references
-- liquidctl supports pump/fan control on Ryujin II (`0x0B05:0x1988`) but not the screen.
-- Official display control is via Armoury Crate or AIDA64.
-- Community projects (e.g. Polylux) are exploring direct LCD control.
-
-The renderer and stats layer are already in place so custom screens can be built and previewed before the hardware protocol is finished.
+The renderer and stats layer are already in place so layouts can be previewed before the hardware protocol is finished.
