@@ -3,10 +3,6 @@
 #include <fstream>
 #include <sstream>
 
-// Extremely simple text format for now:
-// name,r,g,b,mode
-// One device per line.
-
 bool Config::Save(const std::string& path, const std::vector<DeviceProfile>& profiles) {
     std::ofstream file(path);
     if (!file) {
@@ -52,5 +48,35 @@ bool Config::Load(const std::string& path, std::vector<DeviceProfile>& profiles)
         }
     }
     LOG_INFO("Loaded " << profiles.size() << " profiles from " << path);
+    return true;
+}
+
+void Config::SetLastProfile(const std::string& name) {
+    std::ofstream file("last_profile.txt");
+    if (file) file << name;
+}
+
+std::string Config::GetLastProfile() {
+    std::ifstream file("last_profile.txt");
+    std::string name;
+    if (file) std::getline(file, name);
+    return name;
+}
+
+bool Config::ExportAll(const std::string& path) {
+    std::ifstream in("defaults.cfg", std::ios::binary);
+    if (!in) return false;
+    std::ofstream out(path, std::ios::binary);
+    out << in.rdbuf();
+    LOG_INFO("Exported config to " << path);
+    return true;
+}
+
+bool Config::ImportAll(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::ofstream out("defaults.cfg", std::ios::binary);
+    out << in.rdbuf();
+    LOG_INFO("Imported config from " << path);
     return true;
 }
