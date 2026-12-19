@@ -20,25 +20,32 @@ Controller code adapted from OpenRGB is also GPL-2.0.
 ## Dependencies
 See [dependencies/README.md](dependencies/README.md) for hidapi (USB) and SMBus/PawnIO (Windows) setup notes.
 
-## Current Status
-Placeholder project structure with clear interfaces. Controllers for specific hardware will be added once devices are identified.
+## Targets
 
-## Build (Windows)
+| Target              | Description                          |
+|---------------------|--------------------------------------|
+| `ClosedRGB_CLI`     | Console interface                    |
+| `ClosedRGB_GUI`     | ImGui GUI (dark grey + lilac theme)  |
+| `ClosedRGB_Tests`   | Automated tests (Google Test)        |
+
+GUI and tests are enabled by default. Disable with `-DBUILD_GUI=OFF` or `-DBUILD_TESTS=OFF`.
+
+## Build
+
 ```bash
-mkdir build
-cd build
-cmake ..
-cmake --build . --config Release
+cmake -B build
+cmake --build build --config Release
 ```
 
-## Next Steps
-1. Identify your exact hardware (motherboard, RAM, GPU, fans/hubs).
-2. Confirm support in OpenRGB (one-time test).
-3. Extract and adapt the relevant controller code into `src/controllers/`.
-4. Implement SMBus access (Windows) and/or hidapi for USB devices.
+Run tests:
+```bash
+cd build && ctest --output-on-failure
+```
 
-## Dependencies (planned)
-- CMake 3.16+
-- C++17 compiler
-- hidapi (for USB devices)
-- SMBus access method on Windows (e.g. PawnIO)
+## Current Status
+- CLI with interactive commands
+- GUI skeleton with dark grey + lilac theme
+- Automated tests for Color helpers and DeviceManager
+- Stub controller for development
+
+Controllers for specific hardware will be added once devices are identified.
