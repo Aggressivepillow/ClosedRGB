@@ -1,49 +1,45 @@
-# Known Hardware (Owner)
+# User Hardware — OpenRGB Detection
 
-This file tracks the devices we are targeting so any AI or developer can continue without re-asking.
+Devices detected by OpenRGB (PawnIO + admin). These are the ones targeted for ClosedRGB.
 
-## Priority Order
-1. Gigabyte motherboard (+ anything on its RGB/ARGB headers)
-2. G.Skill Trident Z Royal DDR5 (AMD version)
-3. Corsair Commander Core XT
-4. ASUS ROG Ryujin II (AIO LCD screen)
-5. Lian Li fans (non-LCD + LCD) — last
+## G.Skill Trident Z Royal DDR5 (4 sticks)
+- **Name in OpenRGB:** ENE DRAM (only 2 entries appeared)
+- **Vendor:** ENE
+- **Type:** DRAM
+- **Description:** ENE SMBus Device
+- **Version:** AUDA0-E6K5-0101
+- **Locations shown:**
+  - I2C: PawnIO SMBus PIIX4 0, address `0x70`
+  - I2C: PawnIO SMBus PIIX4 0, address `0x72`
+- **Note:** You have 4 physical sticks. OpenRGB commonly groups them by channel/controller, so only 2 devices appear. Both addresses still control the lighting for the kit.
 
-## Details
+## MSI Radeon RX 6700 XT Gaming X
+- **Vendor:** MSI
+- **Type:** GPU
+- **Location:** I2C: AMD ADL, address `0x68`
 
-### Gigabyte Motherboard
-- Brand: Gigabyte
-- Exact model: TBD
-- Controls onboard LEDs + ARGB headers
-- Alphacool GPU water blocks (x2) plug into motherboard ARGB headers (3-pin 5V JST)
-- OpenRGB controllers of interest:
-  - `Controllers/GigabyteRGBFusion2SMBus`
-  - `Controllers/GigabyteRGBFusion2USB`
+## Corsair Commander Core XT
+- **Vendor:** Corsair
+- **Type:** Cooler
+- **Description:** Corsair Commander Core Device
+- **Version:** v1.4.62
+- **VID:PID:** `1B1C:0C2A`
+- **Location:** HID `\\?\HID#VID_1B1C&PID_0C2A&MI_00#...`
 
-### G.Skill Trident Z Royal DDR5 (AMD)
-- SMBus / ENE controller
-- OpenRGB path: ENE DRAM controller family
+## Gigabyte X870E AORUS PRO X3D ICE
+- **Vendor:** Gigabyte
+- **Type:** Motherboard
+- **Description:** IT5711-GIGABYTE V1.0.08.C
+- **Version:** 1.0.8.12
+- **Serial:** `0x5711C000`
+- **VID:PID:** `048D:5711`
+- **Location:** HID `\\?\HID#VID_048D&PID_5711&MI_01&Col02#...`
 
-### Corsair Commander Core XT
-- USB HID
-- VID:PID `1B1C:0C2A`
-- OpenRGB has Commander Core support (see CorsairCommanderCore controllers)
-- Used for the D5 pump RGB (and any Corsair devices attached to it)
-
-### ASUS ROG Ryujin II (AIO)
-- USB ID: `0x0B05:0x1988` (typical for Ryujin II 360)
-- Pump / fan control: supported by liquidctl
-- LCD screen: 3.5" full-color. Official control via Armoury Crate or AIDA64.
-- Open-source LCD support is limited as of late 2026.
-- Goal: Custom live stats screen (CPU/GPU temp, usage, etc.)
-- Placeholder controller added: `RyujinLCDController`
-
-### Lian Li Fans (later)
-- Non-LCD and LCD versions
-- Own USB hub / L-Connect protocol
-- Deferred
+## Not Detected
+- **RX 9070 XT** — did not appear in OpenRGB. Likely needs a newer OpenRGB pipeline build or a different controller path.
 
 ## Notes
-- SMBus devices (motherboard + RAM) require PawnIO + Administrator on Windows.
-- USB devices (Commander Core XT, Ryujin) use hidapi.
-- Always close manufacturer software (GCC, iCUE, L-Connect, Armoury Crate) before testing.
+- Lian Li Uni Hub - SL Infinity is present but deferred (last).
+- Ryujin II LCD is not listed here; it requires a separate USB capture for the screen protocol.
+- SMBus devices (ENE DRAM) require PawnIO + admin on Windows.
+- 4 RAM sticks → 2 OpenRGB devices is expected behavior.
