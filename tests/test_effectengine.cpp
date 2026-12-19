@@ -43,7 +43,36 @@ TEST(EffectEngineTest, BreathingChangesOverTime) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     Color c2 = engine.Update();
 
-    // Should differ after some time
+    bool changed = (c1.r != c2.r) || (c1.g != c2.g) || (c1.b != c2.b);
+    EXPECT_TRUE(changed);
+}
+
+TEST(EffectEngineTest, StarlightProducesBrightFlashes) {
+    EffectEngine engine;
+    Effect e = EffectManager::Create(EffectType::Starlight, Color(200, 200, 255), 3.0f);
+    engine.SetEffect(e);
+
+    bool sawBright = false;
+    for (int i = 0; i < 20; ++i) {
+        Color c = engine.Update();
+        if (c.r > 200 && c.g > 200 && c.b > 200) {
+            sawBright = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    EXPECT_TRUE(sawBright);
+}
+
+TEST(EffectEngineTest, SpectrumChangesColor) {
+    EffectEngine engine;
+    Effect e = EffectManager::Create(EffectType::Spectrum, Color(255, 255, 255), 2.0f);
+    engine.SetEffect(e);
+
+    Color c1 = engine.Update();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    Color c2 = engine.Update();
+
     bool changed = (c1.r != c2.r) || (c1.g != c2.g) || (c1.b != c2.b);
     EXPECT_TRUE(changed);
 }
