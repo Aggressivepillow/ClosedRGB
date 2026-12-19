@@ -5,6 +5,7 @@
 #include "Color.h"
 #include "Logger.h"
 #include "Platform.h"
+#include "controllers/RyujinLCDController.h"
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
@@ -13,6 +14,7 @@ void PrintHelp() {
     std::cout << "  color <idx> <r> <g> <b>       - Set one device by index\n";
     std::cout << "  hex <#RRGGBB>                 - Set all devices from hex\n";
     std::cout << "  hex <idx> <#RRGGBB>           - Set one device from hex\n";
+    std::cout << "  screen                        - Update Ryujin LCD with current stats\n";
     std::cout << "  save                          - Save current colors as defaults\n";
     std::cout << "  load                          - Load and apply saved defaults\n";
     std::cout << "  detect                        - Rescan devices\n";
@@ -28,7 +30,6 @@ int main() {
     DeviceManager manager;
     manager.DetectDevices();
 
-    // Try to load previously saved defaults
     if (manager.LoadDefaults()) {
         manager.ApplyDefaults();
     }
@@ -61,6 +62,15 @@ int main() {
             if (manager.LoadDefaults()) {
                 manager.ApplyDefaults();
                 LOG_INFO("Defaults loaded and applied");
+            }
+        }
+        else if (cmd == "screen") {
+            const auto& devices = manager.GetDevices();
+            for (const auto& d : devices) {
+                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                    lcd->UpdateScreen();
+                    LOG_INFO("Ryujin screen updated");
+                }
             }
         }
         else if (cmd == "color") {
