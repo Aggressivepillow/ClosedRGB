@@ -7,6 +7,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <set>
 
 class RyujinLCDController : public RGBDevice {
 public:
@@ -25,10 +26,13 @@ public:
     void SetLayout(ScreenLayout layout);
     ScreenLayout GetLayout() const { return currentLayout_; }
     void SetCustomText(const std::string& text);
+    void SetSelectedMetrics(const std::set<Metric>& metrics);
+    const std::set<Metric>& GetSelectedMetrics() const { return selectedMetrics_; }
 
 private:
     std::shared_ptr<SystemStatsProvider> statsProvider_;
     std::vector<uint8_t> lastFrame_;
     ScreenLayout currentLayout_ = ScreenLayout::Stats;
     std::string customText_;
+    std::set<Metric> selectedMetrics_;
 };
