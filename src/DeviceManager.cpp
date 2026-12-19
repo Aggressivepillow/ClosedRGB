@@ -1,22 +1,24 @@
 #include "DeviceManager.h"
 #include "Logger.h"
 #include "controllers/StubController.h"
+#include "controllers/GigabyteController.h"
+#include "controllers/GSkillController.h"
+#include "controllers/CorsairCommanderController.h"
 #include <iostream>
 
 void DeviceManager::DetectDevices() {
     devices_.clear();
 
-    // Temporary stub so the console commands have something to talk to
-    // while real hardware controllers are being added.
-    devices_.push_back(std::make_unique<StubController>());
+    // Temporary stubs for the owner's known hardware.
+    // These will be replaced with real detection + protocol code later.
+    devices_.push_back(std::make_unique<GigabyteController>());
+    devices_.push_back(std::make_unique<GSkillController>());
+    devices_.push_back(std::make_unique<CorsairCommanderController>());
 
-    // TODO: Replace the stub with real detection once hardware is known.
-    // Example:
-    // if (MotherboardController::Probe()) {
-    //     devices_.push_back(std::make_unique<MotherboardController>());
-    // }
+    // Keep the generic stub as well for testing the interface
+    // devices_.push_back(std::make_unique<StubController>());
 
-    LOG_INFO("Detection complete. " << devices_.size() << " device(s) found.");
+    LOG_INFO("Detection complete. " << devices_.size() << " device(s) found (placeholders).");
 }
 
 void DeviceManager::SetAllColor(uint8_t r, uint8_t g, uint8_t b) {
