@@ -3,6 +3,7 @@
 #include "controllers/GigabyteController.h"
 #include "controllers/GSkillController.h"
 #include "controllers/CorsairCommanderController.h"
+#include "controllers/RyujinLCDController.h"
 #include "Config.h"
 #include <iostream>
 
@@ -12,10 +13,10 @@ void DeviceManager::DetectDevices() {
     devices_.push_back(std::make_unique<GigabyteController>());
     devices_.push_back(std::make_unique<GSkillController>());
     devices_.push_back(std::make_unique<CorsairCommanderController>());
+    devices_.push_back(std::make_unique<RyujinLCDController>());
 
-    // Initialize default colors if we don't have them yet
     if (defaultColors_.size() != devices_.size()) {
-        defaultColors_.assign(devices_.size(), Color(114, 140, 217)); // lilac-ish
+        defaultColors_.assign(devices_.size(), Color(114, 140, 217));
     }
 
     LOG_INFO("Detection complete. " << devices_.size() << " device(s) found (placeholders).");
@@ -72,7 +73,6 @@ bool DeviceManager::LoadDefaults(const std::string& path) {
     for (const auto& p : profiles) {
         defaultColors_.push_back(p.color);
     }
-    // Pad if needed
     while (defaultColors_.size() < devices_.size()) {
         defaultColors_.push_back(Color(114, 140, 217));
     }
