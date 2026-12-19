@@ -7,24 +7,33 @@ You can swap between these layouts at any time:
 
 | Layout       | Description                              |
 |--------------|------------------------------------------|
-| Stats        | CPU/GPU/liquid/pump with lilac header    |
-| Clock        | Large time + date + CPU temp             |
-| Minimal      | Just temps and pump RPM                  |
+| Stats        | CPU/GPU/RAM/FPS with clocks              |
+| Clock        | Large time + date + CPU temp + FPS       |
+| Minimal      | Just temps and FPS                       |
 | Bars         | Horizontal usage/temp bars               |
-| Waveform     | Animated CPU/GPU usage waves             |
-| Custom Text  | User-defined text + CPU temp             |
+| Waveform     | Animated usage waves + FPS               |
+| Custom Text  | User-defined text + CPU temp + FPS       |
+| Custom Mix   | Pick which metrics to show               |
+
+## Font Scale
+- `ScreenStyle::fontScale` (0.5 – 2.0) scales text and spacing on all layouts.
+- Adjustable in the GUI.
+
+## Metrics
+Available in Custom Mix:
+- CPU Temp, Usage, Clock
+- GPU Temp, Usage, Clock
+- RAM Usage, Temp, Clock
+- Liquid Temp, Pump RPM
+- **Game FPS** (foreground process only — not desktop or second monitor FPS)
 
 ## Current Status
 - Single Ryujin II placeholder controller.
-- Layout can be changed via `SetLayout()`.
-- System stats provider (stub with animated fake data).
-- CLI command `screen` updates the current layout.
-- GUI can preview the active layout.
+- Layout, metrics, and font scale can be changed at runtime.
+- Stub stats include game FPS (simulated).
+- Real implementation must capture FPS from the active game process.
 
 ## What is still needed
-1. Exact USB interface and protocol for pushing frames to the Ryujin II LCD.
-2. Real system stats source (LibreHardwareMonitor, PDH, or similar).
-3. Actual USB transfer of the rendered frame.
-4. GUI dropdown to select the active layout and set custom text.
-
-The renderer and stats layer are already in place so layouts can be previewed before the hardware protocol is finished.
+1. USB protocol for pushing frames.
+2. Real system stats source that reports **game FPS** (not desktop refresh).
+3. Actual frame upload.
