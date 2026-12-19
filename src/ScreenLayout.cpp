@@ -56,6 +56,18 @@ static void ApplyVariantStyle(ScreenStyle& style, ROGVariant variant) {
             style.logoText = "SOFT";
             style.bgR = 18; style.bgG = 16; style.bgB = 28;
             break;
+        case ROGVariant::Cyberpunk:
+            style.logoText = "CYBER";
+            style.bgR = 12; style.bgG = 2; style.bgB = 20;
+            break;
+        case ROGVariant::NightCity:
+            style.logoText = "NIGHT";
+            style.bgR = 6; style.bgG = 0; style.bgB = 16;
+            break;
+        case ROGVariant::Glitch:
+            style.logoText = "GLITCH";
+            style.bgR = 16; style.bgG = 0; style.bgB = 24;
+            break;
     }
 }
 
@@ -67,9 +79,12 @@ static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats, const Screen
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, s.bgR, s.bgG, s.bgB);
 
     // Grid lines
-    uint8_t gridR = static_cast<uint8_t>(s.bgR + 30);
-    uint8_t gridG = static_cast<uint8_t>(s.bgG + 30);
-    uint8_t gridB = static_cast<uint8_t>(s.bgB + 40);
+    uint8_t gridR = static_cast<uint8_t>(s.bgR + 40);
+    uint8_t gridG = static_cast<uint8_t>(s.bgG + 20);
+    uint8_t gridB = static_cast<uint8_t>(s.bgB + 60);
+    if (s.rogVariant == ROGVariant::Cyberpunk || s.rogVariant == ROGVariant::NightCity || s.rogVariant == ROGVariant::Glitch) {
+        gridR = 255; gridG = 0; gridB = 180;  // hot pink grid
+    }
     for (int x = 0; x < ScreenRenderer::Width; x += 80) {
         FillRect(frame, x, 0, 1, ScreenRenderer::Height, gridR, gridG, gridB);
     }
@@ -77,9 +92,21 @@ static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats, const Screen
         FillRect(frame, 0, y, ScreenRenderer::Width, 1, gridR, gridG, gridB);
     }
 
+    // Accent colors for cyberpunk
+    uint8_t accentR = 0, accentG = 255, accentB = 255;  // cyan
+    uint8_t textR = 255, textG = 0, textB = 180;        // magenta
+    if (s.rogVariant == ROGVariant::NightCity) {
+        accentR = 255; accentG = 40; accentB = 120;
+        textR = 0; textG = 255; textB = 200;
+    }
+    if (s.rogVariant == ROGVariant::Glitch) {
+        accentR = 255; accentG = 0; accentB = 80;
+        textR = 0; textG = 255; textB = 255;
+    }
+
     // Top-left: CPU temp
-    FillRect(frame, 8, 8, 140, 18, 40, 80, 160);
-    DrawText(frame, 16, 10, "CPU", 200, 220, 255, 0.9f);
+    FillRect(frame, 8, 8, 140, 18, accentR / 2, accentG / 2, accentB / 2);
+    DrawText(frame, 16, 10, "CPU", accentR, accentG, accentB, 0.9f);
     DrawText(frame, 16, 32, std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, 1.6f);
 
     // Date/time
@@ -90,32 +117,29 @@ static std::vector<uint8_t> RenderROGGrid(const SystemStats& stats, const Screen
     dateStr << std::put_time(&tm, "%m/%d/%Y");
     std::ostringstream timeStr;
     timeStr << std::put_time(&tm, "%I:%M:%S %p");
-    DrawText(frame, 16, 70, dateStr.str(), 140, 160, 200, 0.7f);
-    DrawText(frame, 16, 82, timeStr.str(), 140, 160, 200, 0.7f);
+    DrawText(frame, 16, 70, dateStr.str(), 180, 180, 220, 0.7f);
+    DrawText(frame, 16, 82, timeStr.str(), 180, 180, 220, 0.7f);
 
     // Top-right: GPU clock
-    DrawText(frame, 170, 16, "GPU", 180, 180, 200, 0.9f);
+    DrawText(frame, 170, 16, "GPU", textR, textG, textB, 0.9f);
     DrawText(frame, 170, 40, std::to_string(static_cast<int>(stats.gpuClockMHz)) + " MHz", 255, 255, 255, 1.3f);
 
     // Middle-right: Memory clock
-    DrawText(frame, 170, 90, "Memory", 180, 180, 200, 0.9f);
+    DrawText(frame, 170, 90, "Memory", textR, textG, textB, 0.9f);
     DrawText(frame, 170, 114, std::to_string(static_cast<int>(stats.ramClockMHz)) + " MHz", 255, 255, 255, 1.3f);
 
     // Bottom-left: CPU clock
-    FillRect(frame, 8, 150, 140, 18, 40, 80, 160);
-    DrawText(frame, 16, 152, "CPU", 200, 220, 255, 0.9f);
+    FillRect(frame, 8, 150, 140, 18, accentR / 2, accentG / 2, accentB / 2);
+    DrawText(frame, 16, 152, "CPU", accentR, accentG, accentB, 0.9f);
     DrawText(frame, 16, 176, std::to_string(static_cast<int>(stats.cpuClockMHz)) + " MHz", 255, 255, 255, 1.4f);
 
     // Bottom-right: FPS
-    DrawText(frame, 170, 156, "FPS", 180, 180, 200, 0.9f);
+    DrawText(frame, 170, 156, "FPS", textR, textG, textB, 0.9f);
     DrawText(frame, 170, 180, std::to_string(static_cast<int>(stats.fps)), 255, 255, 255, 1.5f);
 
-    // Custom logo
+    // Logo
     if (!s.logoText.empty()) {
-        uint8_t logoR = 160, logoG = 100, logoB = 200;
-        if (s.rogVariant == ROGVariant::Neon) { logoR = 0; logoG = 255; logoB = 200; }
-        if (s.rogVariant == ROGVariant::Soft) { logoR = 180; logoG = 160; logoB = 220; }
-        DrawText(frame, 16, 120, s.logoText, logoR, logoG, logoB, 0.9f);
+        DrawText(frame, 16, 120, s.logoText, accentR, accentG, accentB, 1.0f);
     }
 
     return frame;
@@ -179,7 +203,11 @@ std::string ScreenLayoutManager::GetGaugeName(GaugeStyle g) {
 }
 
 std::vector<ROGVariant> ScreenLayoutManager::GetROGVariants() {
-    return {ROGVariant::Classic, ROGVariant::Minimal, ROGVariant::Neon, ROGVariant::DarkGrid, ROGVariant::Soft};
+    return {
+        ROGVariant::Classic, ROGVariant::Minimal, ROGVariant::Neon,
+        ROGVariant::DarkGrid, ROGVariant::Soft,
+        ROGVariant::Cyberpunk, ROGVariant::NightCity, ROGVariant::Glitch
+    };
 }
 
 std::string ScreenLayoutManager::GetROGVariantName(ROGVariant v) {
@@ -189,6 +217,9 @@ std::string ScreenLayoutManager::GetROGVariantName(ROGVariant v) {
         case ROGVariant::Neon: return "Neon";
         case ROGVariant::DarkGrid: return "Dark Grid";
         case ROGVariant::Soft: return "Soft";
+        case ROGVariant::Cyberpunk: return "Cyberpunk";
+        case ROGVariant::NightCity: return "Night City";
+        case ROGVariant::Glitch: return "Glitch";
     }
     return "Classic";
 }
