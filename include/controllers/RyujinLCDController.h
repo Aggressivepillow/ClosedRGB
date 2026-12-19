@@ -28,6 +28,8 @@ public:
     void SetCustomText(const std::string& text);
     void SetSelectedMetrics(const std::set<Metric>& metrics);
     const std::set<Metric>& GetSelectedMetrics() const { return selectedMetrics_; }
+    void SetStyle(const ScreenStyle& style);
+    ScreenStyle GetStyle() const { return style_; }
 
 private:
     std::shared_ptr<SystemStatsProvider> statsProvider_;
@@ -35,4 +37,5 @@ private:
     ScreenLayout currentLayout_ = ScreenLayout::Stats;
     std::string customText_;
     std::set<Metric> selectedMetrics_;
+    ScreenStyle style_;
 };
