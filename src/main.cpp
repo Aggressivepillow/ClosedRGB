@@ -8,12 +8,14 @@
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
-    std::cout << "  list                  - List detected devices\n";
-    std::cout << "  color <r> <g> <b>     - Set all devices to RGB color (0-255)\n";
-    std::cout << "  hex <#RRGGBB>         - Set all devices from hex color\n";
-    std::cout << "  detect                - Run device detection\n";
-    std::cout << "  help                  - Show this help\n";
-    std::cout << "  quit / exit           - Exit\n\n";
+    std::cout << "  list                       - List detected devices\n";
+    std::cout << "  color <r> <g> <b>          - Set all devices to RGB\n";
+    std::cout << "  color <idx> <r> <g> <b>    - Set one device by index\n";
+    std::cout << "  hex <#RRGGBB>              - Set all devices from hex\n";
+    std::cout << "  hex <idx> <#RRGGBB>        - Set one device from hex\n";
+    std::cout << "  detect                     - Rescan devices\n";
+    std::cout << "  help                       - Show this help\n";
+    std::cout << "  quit / exit                - Exit\n\n";
 }
 
 int main() {
@@ -23,6 +25,7 @@ int main() {
 
     DeviceManager manager;
     manager.DetectDevices();
+    manager.ListDevices();
 
     PrintHelp();
 
@@ -43,25 +46,52 @@ int main() {
             manager.ListDevices();
         }
         else if (cmd == "color") {
-            int r, g, b;
-            if (iss >> r >> g >> b) {
-                manager.SetAllColor(
-                    static_cast<uint8_t>(r),
-                    static_cast<uint8_t>(g),
-                    static_cast<uint8_t>(b));
-                LOG_INFO("Color set");
+            int a, b, c, d;
+            if (iss >> a >> b >> c >> d) {
+                // color <idx> <r> <g> <b>
+                const auto& devices = manager.GetDevices();
+                if (a >= 0 && a < static_cast<int>(devices.size())) {
+                    devices[a]->SetColor(
+                        static_cast<uint8_t>(b),
+                        static_cast<uint8_t>(c),
+                        static_cast<uint8_t>(d));
+                    LOG_INFO("Color set on device " << a);
+                } else {
+                    LOG_WARN("Invalid device index");
+                }
             } else {
-                LOG_WARN("Usage: color <r> <g> <b>");
+                iss.clear();
+                iss.str(line);
+                iss >> cmd >> a >> b >> c;
+                if (iss) {
+                    manager.SetAllColor(
+                        static_cast<uint8_t>(a),
+                        static_cast<uint8_t>(b),
+                        static_cast<uint8_t>(c));
+                    LOG_INFO("Color set on all devices");
+                } else {
+                    LOG_WARN("Usage: color <r> <g> <b>  or  color <idx> <r> <g> <b>");
+                }
             }
         }
         else if (cmd == "hex") {
-            std::string hex;
-            if (iss >> hex) {
-                Color c = Color::FromHex(hex);
-                manager.SetAllColor(c.r, c.g, c.b);
-                LOG_INFO("Color set to " << c.ToHex());
+            std::string arg1, arg2;
+            iss >> arg1;
+            if (iss >> arg2) {
+                // hex <idx> <#RRGGBB>
+                int idx = std::stoi(arg1);
+                const auto& devices = manager.GetDevices();
+                if (idx >= 0 && idx < static_cast<int>(devices.size())) {
+                    Color col = Color::FromHex(arg2);
+                    devices[idx]->SetColor(col.r, col.g, col.b);
+                    LOG_INFO("Color set on device " << idx);
+                } else {
+                    LOG_WARN("Invalid device index");
+                }
             } else {
-                LOG_WARN("Usage: hex <#RRGGBB>");
+                Color col = Color::FromHex(arg1);
+                manager.SetAllColor(col.r, col.g, col.b);
+                LOG_INFO("Color set on all devices to " << col.ToHex());
             }
         }
         else if (!cmd.empty()) {
