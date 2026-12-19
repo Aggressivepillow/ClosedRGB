@@ -2,7 +2,7 @@
 
 #include "RGBDevice.h"
 #include "SystemStats.h"
-#include "ScreenRenderer.h"
+#include "ScreenLayout.h"
 #include <memory>
 #include <vector>
 #include <cstdint>
@@ -10,9 +10,9 @@
 
 class RyujinLCDController : public RGBDevice {
 public:
-    explicit RyujinLCDController(int instanceId = 0);
+    RyujinLCDController();
 
-    std::string GetName() const override;
+    std::string GetName() const override { return "ASUS Ryujin II LCD"; }
     std::string GetType() const override { return "Display"; }
 
     void SetColor(uint8_t r, uint8_t g, uint8_t b) override;
@@ -22,10 +22,13 @@ public:
     const std::vector<uint8_t>& GetLastFrame() const { return lastFrame_; }
 
     void SetStatsProvider(std::shared_ptr<SystemStatsProvider> provider);
-    int GetInstanceId() const { return instanceId_; }
+    void SetLayout(ScreenLayout layout);
+    ScreenLayout GetLayout() const { return currentLayout_; }
+    void SetCustomText(const std::string& text);
 
 private:
-    int instanceId_;
     std::shared_ptr<SystemStatsProvider> statsProvider_;
     std::vector<uint8_t> lastFrame_;
+    ScreenLayout currentLayout_ = ScreenLayout::Stats;
+    std::string customText_;
 };
