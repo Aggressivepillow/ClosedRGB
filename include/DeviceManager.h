@@ -29,6 +29,11 @@ public:
     void UpdateEffects();
     Effect GetEffect(int deviceIndex) const;
 
+    void SetBrightness(int deviceIndex, float brightness);
+    void SetAllBrightness(float brightness);
+    void SetReverse(int deviceIndex, bool reverse);
+    void SetAllReverse(bool reverse);
+
     // Profiles
     bool SaveProfile(const std::string& path, const std::string& name) const;
     bool LoadAndApplyProfile(const std::string& path);
