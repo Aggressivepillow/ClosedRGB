@@ -6,7 +6,7 @@ TEST(DeviceManagerTest, DetectsPlaceholderDevices) {
     mgr.DetectDevices();
 
     const auto& devices = mgr.GetDevices();
-    ASSERT_EQ(devices.size(), 3);
+    ASSERT_EQ(devices.size(), 4);
 
     EXPECT_EQ(devices[0]->GetName(), "Gigabyte RGB Fusion");
     EXPECT_EQ(devices[0]->GetType(), "Motherboard");
@@ -16,6 +16,9 @@ TEST(DeviceManagerTest, DetectsPlaceholderDevices) {
 
     EXPECT_EQ(devices[2]->GetName(), "Corsair Commander Core XT");
     EXPECT_EQ(devices[2]->GetType(), "Controller");
+
+    EXPECT_EQ(devices[3]->GetName(), "ASUS Ryujin II LCD");
+    EXPECT_EQ(devices[3]->GetType(), "Display");
 }
 
 TEST(DeviceManagerTest, SetAllColorDoesNotCrash) {
