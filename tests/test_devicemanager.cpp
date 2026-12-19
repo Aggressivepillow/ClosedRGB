@@ -1,24 +1,31 @@
 #include <gtest/gtest.h>
 #include "DeviceManager.h"
 
-TEST(DeviceManagerTest, DetectsStubDevice) {
+TEST(DeviceManagerTest, DetectsPlaceholderDevices) {
     DeviceManager mgr;
     mgr.DetectDevices();
-    EXPECT_FALSE(mgr.GetDevices().empty());
-    EXPECT_EQ(mgr.GetDevices()[0]->GetName(), "Stub Device");
-    EXPECT_EQ(mgr.GetDevices()[0]->GetType(), "Stub");
+
+    const auto& devices = mgr.GetDevices();
+    ASSERT_EQ(devices.size(), 3);
+
+    EXPECT_EQ(devices[0]->GetName(), "Gigabyte RGB Fusion");
+    EXPECT_EQ(devices[0]->GetType(), "Motherboard");
+
+    EXPECT_EQ(devices[1]->GetName(), "G.Skill Trident Z Royal");
+    EXPECT_EQ(devices[1]->GetType(), "RAM");
+
+    EXPECT_EQ(devices[2]->GetName(), "Corsair Commander Core XT");
+    EXPECT_EQ(devices[2]->GetType(), "Controller");
 }
 
 TEST(DeviceManagerTest, SetAllColorDoesNotCrash) {
     DeviceManager mgr;
     mgr.DetectDevices();
-    // Should not throw or crash
     mgr.SetAllColor(100, 150, 200);
 }
 
 TEST(DeviceManagerTest, ListDevicesDoesNotCrash) {
     DeviceManager mgr;
     mgr.DetectDevices();
-    // Capture would be better, but this at least verifies it runs
     mgr.ListDevices();
 }
