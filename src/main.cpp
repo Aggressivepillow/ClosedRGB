@@ -8,14 +8,16 @@
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
-    std::cout << "  list                       - List detected devices\n";
-    std::cout << "  color <r> <g> <b>          - Set all devices to RGB\n";
-    std::cout << "  color <idx> <r> <g> <b>    - Set one device by index\n";
-    std::cout << "  hex <#RRGGBB>              - Set all devices from hex\n";
-    std::cout << "  hex <idx> <#RRGGBB>        - Set one device from hex\n";
-    std::cout << "  detect                     - Rescan devices\n";
-    std::cout << "  help                       - Show this help\n";
-    std::cout << "  quit / exit                - Exit\n\n";
+    std::cout << "  list                          - List detected devices\n";
+    std::cout << "  color <r> <g> <b>             - Set all devices to RGB\n";
+    std::cout << "  color <idx> <r> <g> <b>       - Set one device by index\n";
+    std::cout << "  hex <#RRGGBB>                 - Set all devices from hex\n";
+    std::cout << "  hex <idx> <#RRGGBB>           - Set one device from hex\n";
+    std::cout << "  save                          - Save current colors as defaults\n";
+    std::cout << "  load                          - Load and apply saved defaults\n";
+    std::cout << "  detect                        - Rescan devices\n";
+    std::cout << "  help                          - Show this help\n";
+    std::cout << "  quit / exit                   - Exit\n\n";
 }
 
 int main() {
@@ -25,8 +27,13 @@ int main() {
 
     DeviceManager manager;
     manager.DetectDevices();
-    manager.ListDevices();
 
+    // Try to load previously saved defaults
+    if (manager.LoadDefaults()) {
+        manager.ApplyDefaults();
+    }
+
+    manager.ListDevices();
     PrintHelp();
 
     std::string line;
@@ -45,10 +52,20 @@ int main() {
             manager.DetectDevices();
             manager.ListDevices();
         }
+        else if (cmd == "save") {
+            if (manager.SaveDefaults()) {
+                LOG_INFO("Defaults saved");
+            }
+        }
+        else if (cmd == "load") {
+            if (manager.LoadDefaults()) {
+                manager.ApplyDefaults();
+                LOG_INFO("Defaults loaded and applied");
+            }
+        }
         else if (cmd == "color") {
             int a, b, c, d;
             if (iss >> a >> b >> c >> d) {
-                // color <idx> <r> <g> <b>
                 const auto& devices = manager.GetDevices();
                 if (a >= 0 && a < static_cast<int>(devices.size())) {
                     devices[a]->SetColor(
@@ -78,7 +95,6 @@ int main() {
             std::string arg1, arg2;
             iss >> arg1;
             if (iss >> arg2) {
-                // hex <idx> <#RRGGBB>
                 int idx = std::stoi(arg1);
                 const auto& devices = manager.GetDevices();
                 if (idx >= 0 && idx < static_cast<int>(devices.size())) {
