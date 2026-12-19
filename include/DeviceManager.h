@@ -5,6 +5,8 @@
 #include <string>
 #include "RGBDevice.h"
 #include "Color.h"
+#include "Effect.h"
+#include "EffectEngine.h"
 
 class DeviceManager {
 public:
@@ -20,7 +22,13 @@ public:
     bool LoadDefaults(const std::string& path = "defaults.cfg");
     void ApplyDefaults();
 
+    // Effects
+    void SetEffect(int deviceIndex, const Effect& effect);
+    void SetAllEffect(const Effect& effect);
+    void UpdateEffects();
+
 private:
     std::vector<std::unique_ptr<RGBDevice>> devices_;
     std::vector<Color> defaultColors_;
+    std::vector<std::unique_ptr<EffectEngine>> effectEngines_;
 };
