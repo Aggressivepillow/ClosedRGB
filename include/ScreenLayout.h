@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SystemStats.h"
+#include "FontLoader.h"
 #include <vector>
 #include <cstdint>
 #include <string>
@@ -37,12 +38,14 @@ enum class FontStyle {
     Bold,
     Pixel,
     Wide,
-    Tall
+    Tall,
+    FreeFontMode
 };
 
 struct ScreenStyle {
-    float fontScale = 1.0f;   // 0.5 – 2.0
+    float fontScale = 1.0f;
     FontStyle font = FontStyle::Block;
+    FreeFont freeFont = FreeFont::Roboto;
 };
 
 class ScreenLayoutManager {
