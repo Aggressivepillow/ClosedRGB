@@ -132,6 +132,9 @@ int main(int, char**) {
     auto freeFonts = FontLoader::GetAvailableFonts();
     int currentFreeFont = 0;
 
+    auto gauges = ScreenLayoutManager::GetGauges();
+    int currentGauge = 0;
+
     std::set<Metric> selectedMetrics = {
         Metric::CpuTemp, Metric::CpuClock,
         Metric::GpuTemp, Metric::GpuClock,
@@ -355,6 +358,25 @@ int main(int, char**) {
             ImGui::EndCombo();
         }
 
+        if (layouts[currentLayout] == ScreenLayout::Gauges || layouts[currentLayout] == ScreenLayout::Dials) {
+            if (ImGui::BeginCombo("Gauge Style", ScreenLayoutManager::GetGaugeName(gauges[currentGauge]).c_str())) {
+                for (int i = 0; i < static_cast<int>(gauges.size()); ++i) {
+                    bool isSelected = (currentGauge == i);
+                    if (ImGui::Selectable(ScreenLayoutManager::GetGaugeName(gauges[i]).c_str(), isSelected)) {
+                        currentGauge = i;
+                        screenStyle.gauge = gauges[i];
+                        for (const auto& d : devices) {
+                            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                                lcd->SetStyle(screenStyle);
+                            }
+                        }
+                    }
+                    if (isSelected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+        }
+
         if (ImGui::BeginCombo("Font", ScreenLayoutManager::GetFontName(fonts[currentFont]).c_str())) {
             for (int i = 0; i < static_cast<int>(fonts.size()); ++i) {
                 bool isSelected = (currentFont == i);
@@ -379,6 +401,7 @@ int main(int, char**) {
                     if (ImGui::Selectable(freeFonts[i].name.c_str(), isSelected)) {
                         currentFreeFont = i;
                         screenStyle.freeFont = freeFonts[i].id;
+                        FontLoader::LoadFont(freeFonts[i].id);
                         for (const auto& d : devices) {
                             if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
                                 lcd->SetStyle(screenStyle);
