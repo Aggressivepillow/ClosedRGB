@@ -31,6 +31,10 @@ public:
 
     void SetBrightness(int deviceIndex, float brightness);
     void SetAllBrightness(float brightness);
+    void SetHue(int deviceIndex, float hue);
+    void SetAllHue(float hue);
+    void SetSaturation(int deviceIndex, float saturation);
+    void SetAllSaturation(float saturation);
     void SetReverse(int deviceIndex, bool reverse);
     void SetAllReverse(bool reverse);
 
