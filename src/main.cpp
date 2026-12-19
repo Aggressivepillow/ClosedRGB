@@ -1,26 +1,17 @@
 #include <iostream>
-#include <vector>
-#include <string>
-
-// Placeholder for device controllers
-// These will be adapted from OpenRGB for your specific hardware
-
-class RGBDevice {
-public:
-    virtual ~RGBDevice() = default;
-    virtual std::string GetName() const = 0;
-    virtual void SetColor(uint8_t r, uint8_t g, uint8_t b) = 0;
-    virtual void SetMode(const std::string& mode) = 0;
-};
+#include "DeviceManager.h"
 
 int main() {
     std::cout << "ClosedRGB - Minimal RGB Controller\n";
-    std::cout << "===============================\n\n";
-    std::cout << "No devices loaded yet.\n";
-    std::cout << "Add your hardware-specific controllers in src/controllers/\n";
+    std::cout << "==================================\n\n";
 
-    // TODO: Detect and initialize devices you own
-    // std::vector<std::unique_ptr<RGBDevice>> devices;
+    DeviceManager manager;
+
+    // TODO: Call manager.DetectDevices() once hardware-specific detection is added
+    manager.ListDevices();
+
+    std::cout << "\nReady for hardware-specific controllers.\n";
+    std::cout << "Add implementations under src/controllers/ and register them in DeviceManager.\n";
 
     return 0;
 }
