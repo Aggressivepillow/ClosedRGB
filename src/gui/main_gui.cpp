@@ -12,12 +12,10 @@ static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
 }
 
-// Apply dark grey + lilac theme
 static void ApplyTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
     ImVec4* colors = style.Colors;
 
-    // Dark grey base
     colors[ImGuiCol_WindowBg]           = ImVec4(0.12f, 0.12f, 0.14f, 1.00f);
     colors[ImGuiCol_ChildBg]            = ImVec4(0.10f, 0.10f, 0.12f, 1.00f);
     colors[ImGuiCol_PopupBg]            = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
@@ -29,7 +27,6 @@ static void ApplyTheme() {
     colors[ImGuiCol_TitleBgActive]      = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
     colors[ImGuiCol_MenuBarBg]          = ImVec4(0.12f, 0.12f, 0.14f, 1.00f);
 
-    // Lilac accents
     const ImVec4 lilac      = ImVec4(0.72f, 0.55f, 0.85f, 1.00f);
     const ImVec4 lilacHover = ImVec4(0.80f, 0.65f, 0.92f, 1.00f);
     const ImVec4 lilacActive= ImVec4(0.65f, 0.48f, 0.78f, 1.00f);
@@ -58,7 +55,7 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(900, 600, "ClosedRGB", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1000, 650, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -76,7 +73,8 @@ int main(int, char**) {
     DeviceManager manager;
     manager.DetectDevices();
 
-    float color[3] = {0.72f, 0.55f, 0.85f}; // default lilac
+    float globalColor[3] = {0.72f, 0.55f, 0.85f};
+    int selected = -1;
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -92,27 +90,49 @@ int main(int, char**) {
             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
         ImGui::Text("ClosedRGB");
+        ImGui::SameLine();
+        if (ImGui::Button("Rescan")) {
+            manager.DetectDevices();
+            selected = -1;
+        }
         ImGui::Separator();
 
-        if (ImGui::Button("Detect Devices")) {
-            manager.DetectDevices();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("List in Console")) {
-            manager.ListDevices();
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Devices:");
-        // TODO: Draw actual device list once we have real controllers
-
-        ImGui::Spacing();
-        ImGui::Text("Color");
-        if (ImGui::ColorEdit3("##color", color)) {
+        // Global color
+        ImGui::Text("All Devices");
+        if (ImGui::ColorEdit3("##global", globalColor)) {
             manager.SetAllColor(
-                static_cast<uint8_t>(color[0] * 255),
-                static_cast<uint8_t>(color[1] * 255),
-                static_cast<uint8_t>(color[2] * 255));
+                static_cast<uint8_t>(globalColor[0] * 255),
+                static_cast<uint8_t>(globalColor[1] * 255),
+                static_cast<uint8_t>(globalColor[2] * 255));
+        }
+
+        ImGui::Spacing();
+        ImGui::Text("Devices");
+
+        const auto& devices = manager.GetDevices();
+        for (size_t i = 0; i < devices.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            bool isSelected = (selected == static_cast<int>(i));
+            if (ImGui::Selectable(devices[i]->GetName().c_str(), isSelected)) {
+                selected = static_cast<int>(i);
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", devices[i]->GetType().c_str());
+            ImGui::PopID();
+        }
+
+        if (selected >= 0 && selected < static_cast<int>(devices.size())) {
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Text("Selected: %s", devices[selected]->GetName().c_str());
+
+            static float deviceColor[3] = {0.72f, 0.55f, 0.85f};
+            if (ImGui::ColorEdit3("##device", deviceColor)) {
+                devices[selected]->SetColor(
+                    static_cast<uint8_t>(deviceColor[0] * 255),
+                    static_cast<uint8_t>(deviceColor[1] * 255),
+                    static_cast<uint8_t>(deviceColor[2] * 255));
+            }
         }
 
         ImGui::End();
