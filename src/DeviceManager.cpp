@@ -1,22 +1,22 @@
 #include "DeviceManager.h"
 #include "Logger.h"
-#include "controllers/StubController.h"
 #include "controllers/GigabyteController.h"
 #include "controllers/GSkillController.h"
 #include "controllers/CorsairCommanderController.h"
+#include "Config.h"
 #include <iostream>
 
 void DeviceManager::DetectDevices() {
     devices_.clear();
 
-    // Temporary stubs for the owner's known hardware.
-    // These will be replaced with real detection + protocol code later.
     devices_.push_back(std::make_unique<GigabyteController>());
     devices_.push_back(std::make_unique<GSkillController>());
     devices_.push_back(std::make_unique<CorsairCommanderController>());
 
-    // Keep the generic stub as well for testing the interface
-    // devices_.push_back(std::make_unique<StubController>());
+    // Initialize default colors if we don't have them yet
+    if (defaultColors_.size() != devices_.size()) {
+        defaultColors_.assign(devices_.size(), Color(114, 140, 217)); // lilac-ish
+    }
 
     LOG_INFO("Detection complete. " << devices_.size() << " device(s) found (placeholders).");
 }
@@ -26,8 +26,11 @@ void DeviceManager::SetAllColor(uint8_t r, uint8_t g, uint8_t b) {
         LOG_WARN("No devices to control.");
         return;
     }
-    for (auto& device : devices_) {
-        device->SetColor(r, g, b);
+    for (size_t i = 0; i < devices_.size(); ++i) {
+        devices_[i]->SetColor(r, g, b);
+        if (i < defaultColors_.size()) {
+            defaultColors_[i] = Color(r, g, b);
+        }
     }
 }
 
@@ -41,6 +44,46 @@ void DeviceManager::ListDevices() const {
     for (size_t i = 0; i < devices_.size(); ++i) {
         const auto& device = devices_[i];
         std::cout << "  [" << i << "] " << device->GetName()
-                  << " (" << device->GetType() << ")\n";
+                  << " (" << device->GetType() << ")";
+        if (i < defaultColors_.size()) {
+            std::cout << "  default=" << defaultColors_[i].ToHex();
+        }
+        std::cout << "\n";
     }
+}
+
+bool DeviceManager::SaveDefaults(const std::string& path) const {
+    std::vector<DeviceProfile> profiles;
+    for (size_t i = 0; i < devices_.size() && i < defaultColors_.size(); ++i) {
+        DeviceProfile p;
+        p.name = devices_[i]->GetName();
+        p.color = defaultColors_[i];
+        p.mode = "Static";
+        profiles.push_back(p);
+    }
+    return Config::Save(path, profiles);
+}
+
+bool DeviceManager::LoadDefaults(const std::string& path) {
+    std::vector<DeviceProfile> profiles;
+    if (!Config::Load(path, profiles)) return false;
+
+    defaultColors_.clear();
+    for (const auto& p : profiles) {
+        defaultColors_.push_back(p.color);
+    }
+    // Pad if needed
+    while (defaultColors_.size() < devices_.size()) {
+        defaultColors_.push_back(Color(114, 140, 217));
+    }
+    LOG_INFO("Loaded " << defaultColors_.size() << " default colors");
+    return true;
+}
+
+void DeviceManager::ApplyDefaults() {
+    for (size_t i = 0; i < devices_.size() && i < defaultColors_.size(); ++i) {
+        const Color& c = defaultColors_[i];
+        devices_[i]->SetColor(c.r, c.g, c.b);
+    }
+    LOG_INFO("Applied default colors");
 }
