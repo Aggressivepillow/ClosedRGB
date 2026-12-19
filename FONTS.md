@@ -1,8 +1,11 @@
 # Free Fonts
 
-ClosedRGB can use free, open-source fonts for the Ryujin screen.
+ClosedRGB supports free, open-source fonts for the Ryujin screen.
 
-## Included Fonts
+## Built-in Styles
+- Block, Thin, Bold, Pixel, Wide, Tall (simple rendered styles)
+
+## Free Fonts (Google Fonts / OFL / Apache)
 
 | Font              | License     | Source                                      |
 |-------------------|-------------|---------------------------------------------|
@@ -14,13 +17,13 @@ ClosedRGB can use free, open-source fonts for the Ryujin screen.
 | JetBrains Mono    | OFL         | https://www.jetbrains.com/lp/mono/          |
 
 ## Current Status
-- Font names and licenses are registered.
-- Rendering is still a simple block stub.
-- Real TTF loading can be added later (FreeType or a lightweight rasterizer).
+- Free fonts are selectable in the GUI (under Font → Free Font).
+- Rendering is still a stub (block-based).
+- Real TTF loading can be added with FreeType later.
 
-## Adding a Font
-1. Download the TTF from the source above.
+## Adding a Real Font
+1. Download the TTF.
 2. Place it in `assets/fonts/`.
-3. Extend `FontLoader::RenderChar` to rasterize the glyph.
+3. Extend `FontLoader::RenderChar` to rasterize glyphs.
 
-All listed fonts are free for personal and commercial use under their respective licenses.
+All listed fonts are free for personal use under their licenses.
