@@ -20,41 +20,33 @@ static void FillRect(std::vector<uint8_t>& frame, int x, int y, int w, int h,
             SetPixel(frame, xx, yy, r, g, b);
 }
 
+static void DrawCircle(std::vector<uint8_t>& frame, int cx, int cy, int r,
+                       uint8_t cr, uint8_t cg, uint8_t cb) {
+    for (int y = -r; y <= r; ++y) {
+        for (int x = -r; x <= r; ++x) {
+            if (x * x + y * y <= r * r) {
+                SetPixel(frame, cx + x, cy + y, cr, cg, cb);
+            }
+        }
+    }
+}
+
+static void DrawArc(std::vector<uint8_t>& frame, int cx, int cy, int radius,
+                    float startAngle, float endAngle, uint8_t r, uint8_t g, uint8_t b) {
+    const float step = 0.05f;
+    for (float a = startAngle; a <= endAngle; a += step) {
+        int x = cx + static_cast<int>(std::cos(a) * radius);
+        int y = cy + static_cast<int>(std::sin(a) * radius);
+        SetPixel(frame, x, y, r, g, b);
+        SetPixel(frame, x + 1, y, r, g, b);
+        SetPixel(frame, x, y + 1, r, g, b);
+    }
+}
+
 static void DrawChar(std::vector<uint8_t>& frame, int x, int y, char c,
                      uint8_t r, uint8_t g, uint8_t b, FontStyle font, float scale) {
     int w = static_cast<int>(4 * scale);
     int h = static_cast<int>(7 * scale);
-
-    switch (font) {
-        case FontStyle::Thin:
-            w = static_cast<int>(2 * scale);
-            h = static_cast<int>(8 * scale);
-            break;
-        case FontStyle::Bold:
-            w = static_cast<int>(6 * scale);
-            h = static_cast<int>(8 * scale);
-            break;
-        case FontStyle::Pixel:
-            w = static_cast<int>(5 * scale);
-            h = static_cast<int>(5 * scale);
-            break;
-        case FontStyle::Wide:
-            w = static_cast<int>(7 * scale);
-            h = static_cast<int>(6 * scale);
-            break;
-        case FontStyle::Tall:
-            w = static_cast<int>(3 * scale);
-            h = static_cast<int>(10 * scale);
-            break;
-        case FontStyle::FreeFontMode:
-            w = static_cast<int>(5 * scale);
-            h = static_cast<int>(7 * scale);
-            break;
-        case FontStyle::Block:
-        default:
-            break;
-    }
-
     if (c == ' ') return;
     FillRect(frame, x, y, w, h, r, g, b);
 }
@@ -63,16 +55,6 @@ static void DrawText(std::vector<uint8_t>& frame, int x, int y,
                      const std::string& text, uint8_t r, uint8_t g, uint8_t b,
                      const ScreenStyle& style) {
     int spacing = static_cast<int>(6 * style.fontScale);
-    switch (style.font) {
-        case FontStyle::Thin: spacing = static_cast<int>(4 * style.fontScale); break;
-        case FontStyle::Bold: spacing = static_cast<int>(8 * style.fontScale); break;
-        case FontStyle::Pixel: spacing = static_cast<int>(6 * style.fontScale); break;
-        case FontStyle::Wide: spacing = static_cast<int>(9 * style.fontScale); break;
-        case FontStyle::Tall: spacing = static_cast<int>(5 * style.fontScale); break;
-        case FontStyle::FreeFontMode: spacing = static_cast<int>(7 * style.fontScale); break;
-        default: break;
-    }
-
     int cx = x;
     for (char c : text) {
         DrawChar(frame, cx, y, c, r, g, b, style.font, style.fontScale);
@@ -88,7 +70,9 @@ std::vector<ScreenLayout> ScreenLayoutManager::GetAvailable() {
         ScreenLayout::Bars,
         ScreenLayout::Waveform,
         ScreenLayout::CustomText,
-        ScreenLayout::CustomMix
+        ScreenLayout::CustomMix,
+        ScreenLayout::Gauges,
+        ScreenLayout::Dials
     };
 }
 
@@ -104,6 +88,16 @@ std::vector<FontStyle> ScreenLayoutManager::GetFonts() {
     };
 }
 
+std::vector<GaugeStyle> ScreenLayoutManager::GetGauges() {
+    return {
+        GaugeStyle::Arc,
+        GaugeStyle::Circle,
+        GaugeStyle::Bar,
+        GaugeStyle::Radial,
+        GaugeStyle::Needle
+    };
+}
+
 std::string ScreenLayoutManager::GetName(ScreenLayout layout) {
     switch (layout) {
         case ScreenLayout::Stats: return "Stats";
@@ -113,6 +107,8 @@ std::string ScreenLayoutManager::GetName(ScreenLayout layout) {
         case ScreenLayout::Waveform: return "Waveform";
         case ScreenLayout::CustomText: return "Custom Text";
         case ScreenLayout::CustomMix: return "Custom Mix";
+        case ScreenLayout::Gauges: return "Gauges";
+        case ScreenLayout::Dials: return "Dials";
     }
     return "Unknown";
 }
@@ -128,6 +124,17 @@ std::string ScreenLayoutManager::GetFontName(FontStyle font) {
         case FontStyle::FreeFontMode: return "Free Font";
     }
     return "Block";
+}
+
+std::string ScreenLayoutManager::GetGaugeName(GaugeStyle g) {
+    switch (g) {
+        case GaugeStyle::Arc: return "Arc";
+        case GaugeStyle::Circle: return "Circle";
+        case GaugeStyle::Bar: return "Bar";
+        case GaugeStyle::Radial: return "Radial";
+        case GaugeStyle::Needle: return "Needle";
+    }
+    return "Arc";
 }
 
 std::string ScreenLayoutManager::GetMetricName(Metric m) {
@@ -148,47 +155,91 @@ std::string ScreenLayoutManager::GetMetricName(Metric m) {
     return "?";
 }
 
-static std::string FormatMetric(Metric m, const SystemStats& s) {
-    std::ostringstream oss;
+static float MetricValue(Metric m, const SystemStats& s) {
     switch (m) {
-        case Metric::CpuTemp: oss << static_cast<int>(s.cpuTempC) << "C"; break;
-        case Metric::CpuUsage: oss << static_cast<int>(s.cpuUsagePercent) << "%"; break;
-        case Metric::CpuClock: oss << static_cast<int>(s.cpuClockMHz) << "MHz"; break;
-        case Metric::GpuTemp: oss << static_cast<int>(s.gpuTempC) << "C"; break;
-        case Metric::GpuUsage: oss << static_cast<int>(s.gpuUsagePercent) << "%"; break;
-        case Metric::GpuClock: oss << static_cast<int>(s.gpuClockMHz) << "MHz"; break;
-        case Metric::RamUsage: oss << static_cast<int>(s.ramUsagePercent) << "%"; break;
-        case Metric::RamTemp: oss << static_cast<int>(s.ramTempC) << "C"; break;
-        case Metric::RamClock: oss << static_cast<int>(s.ramClockMHz) << "MHz"; break;
-        case Metric::LiquidTemp: oss << static_cast<int>(s.liquidTempC) << "C"; break;
-        case Metric::PumpRpm: oss << s.pumpRpm << "rpm"; break;
-        case Metric::Fps: oss << static_cast<int>(s.fps) << "fps"; break;
+        case Metric::CpuTemp: return s.cpuTempC / 100.0f;
+        case Metric::CpuUsage: return s.cpuUsagePercent / 100.0f;
+        case Metric::GpuTemp: return s.gpuTempC / 100.0f;
+        case Metric::GpuUsage: return s.gpuUsagePercent / 100.0f;
+        case Metric::RamUsage: return s.ramUsagePercent / 100.0f;
+        case Metric::LiquidTemp: return s.liquidTempC / 60.0f;
+        case Metric::Fps: return std::min(s.fps / 300.0f, 1.0f);
+        default: return 0.5f;
     }
-    return oss.str();
 }
 
-static std::vector<uint8_t> RenderCustomMix(const SystemStats& stats, const std::set<Metric>& selected,
-                                            const ScreenStyle& style) {
+static void DrawGauge(std::vector<uint8_t>& frame, int cx, int cy, int radius,
+                      float value, GaugeStyle style, const std::string& label,
+                      const ScreenStyle& textStyle) {
+    value = std::max(0.0f, std::min(1.0f, value));
+
+    switch (style) {
+        case GaugeStyle::Arc: {
+            float start = 3.14159f * 0.75f;
+            float end = 3.14159f * 2.25f;
+            float angle = start + value * (end - start);
+            DrawArc(frame, cx, cy, radius, start, end, 40, 40, 50);
+            DrawArc(frame, cx, cy, radius, start, angle, 114, 140, 217);
+            break;
+        }
+        case GaugeStyle::Circle: {
+            DrawCircle(frame, cx, cy, radius, 30, 30, 36);
+            int fillR = static_cast<int>(radius * value);
+            DrawCircle(frame, cx, cy, fillR, 114, 140, 217);
+            break;
+        }
+        case GaugeStyle::Bar: {
+            int barH = radius * 2;
+            int filled = static_cast<int>(barH * value);
+            FillRect(frame, cx - 8, cy - radius, 16, barH, 40, 40, 50);
+            FillRect(frame, cx - 8, cy + radius - filled, 16, filled, 114, 140, 217);
+            break;
+        }
+        case GaugeStyle::Radial: {
+            DrawCircle(frame, cx, cy, radius, 30, 30, 36);
+            float angle = value * 6.28318f;
+            int nx = cx + static_cast<int>(std::cos(angle) * radius * 0.7f);
+            int ny = cy + static_cast<int>(std::sin(angle) * radius * 0.7f);
+            FillRect(frame, nx - 3, ny - 3, 6, 6, 114, 140, 217);
+            break;
+        }
+        case GaugeStyle::Needle: {
+            DrawCircle(frame, cx, cy, radius, 30, 30, 36);
+            float angle = 3.14159f * 0.75f + value * 3.14159f * 1.5f;
+            int nx = cx + static_cast<int>(std::cos(angle) * radius);
+            int ny = cy + static_cast<int>(std::sin(angle) * radius);
+            for (int i = 0; i < radius; ++i) {
+                int px = cx + static_cast<int>(std::cos(angle) * i);
+                int py = cy + static_cast<int>(std::sin(angle) * i);
+                SetPixel(frame, px, py, 220, 80, 80);
+            }
+            break;
+        }
+    }
+
+    DrawText(frame, cx - 20, cy + radius + 6, label, 160, 160, 170, textStyle);
+}
+
+static std::vector<uint8_t> RenderGauges(const SystemStats& stats, const ScreenStyle& style) {
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 14, 14, 18);
 
-    float scale = style.fontScale;
-    int headerH = static_cast<int>(24 * scale);
-    FillRect(frame, 0, 0, ScreenRenderer::Width, headerH, 114, 140, 217);
-    DrawText(frame, 12, static_cast<int>(6 * scale), "Custom", 20, 20, 24, style);
+    DrawGauge(frame, 80, 90, 40, MetricValue(Metric::CpuUsage, stats), style.gauge, "CPU", style);
+    DrawGauge(frame, 180, 90, 40, MetricValue(Metric::GpuUsage, stats), style.gauge, "GPU", style);
+    DrawGauge(frame, 280, 90, 40, MetricValue(Metric::RamUsage, stats), style.gauge, "RAM", style);
+    DrawGauge(frame, 80, 180, 40, MetricValue(Metric::CpuTemp, stats), style.gauge, "CT", style);
+    DrawGauge(frame, 180, 180, 40, MetricValue(Metric::GpuTemp, stats), style.gauge, "GT", style);
 
-    int y = headerH + static_cast<int>(12 * scale);
-    int lineH = static_cast<int>(28 * scale);
-    for (Metric m : selected) {
-        if (y > ScreenRenderer::Height - lineH) break;
-        DrawText(frame, 16, y, ScreenLayoutManager::GetMetricName(m), 160, 160, 170, style);
-        DrawText(frame, static_cast<int>(140 * scale), y, FormatMetric(m, stats), 220, 220, 230, style);
-        y += lineH;
-    }
+    return frame;
+}
 
-    if (selected.empty()) {
-        DrawText(frame, 40, 100, "Select metrics", 140, 140, 150, style);
-    }
+static std::vector<uint8_t> RenderDials(const SystemStats& stats, const ScreenStyle& style) {
+    std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
+    FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 12, 12, 16);
+
+    DrawGauge(frame, 100, 100, 50, MetricValue(Metric::CpuTemp, stats), GaugeStyle::Needle, "CPU", style);
+    DrawGauge(frame, 220, 100, 50, MetricValue(Metric::GpuTemp, stats), GaugeStyle::Needle, "GPU", style);
+    DrawGauge(frame, 160, 190, 40, MetricValue(Metric::Fps, stats), GaugeStyle::Arc, "FPS", style);
 
     return frame;
 }
@@ -205,16 +256,10 @@ static std::vector<uint8_t> RenderStats(const SystemStats& stats, const ScreenSt
     int lineH = static_cast<int>(32 * scale);
     DrawText(frame, 16, y, "CPU", 180, 180, 190, style);
     DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, style);
-    DrawText(frame, static_cast<int>(130 * scale), y, std::to_string(static_cast<int>(stats.cpuClockMHz)) + "MHz", 180, 180, 190, style);
 
     y += lineH;
     DrawText(frame, 16, y, "GPU", 180, 180, 190, style);
     DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 255, 255, 255, style);
-    DrawText(frame, static_cast<int>(130 * scale), y, std::to_string(static_cast<int>(stats.gpuClockMHz)) + "MHz", 180, 180, 190, style);
-
-    y += lineH;
-    DrawText(frame, 16, y, "RAM", 180, 180, 190, style);
-    DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.ramUsagePercent)) + "%", 255, 255, 255, style);
 
     y += lineH;
     DrawText(frame, 16, y, "FPS", 180, 180, 190, style);
@@ -226,61 +271,34 @@ static std::vector<uint8_t> RenderStats(const SystemStats& stats, const ScreenSt
 static std::vector<uint8_t> RenderClock(const SystemStats& stats, const ScreenStyle& style) {
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 12, 12, 16);
-    float scale = style.fontScale;
-
     auto now = std::chrono::system_clock::now();
     auto tt = std::chrono::system_clock::to_time_t(now);
     std::tm tm = *std::localtime(&tt);
-
     std::ostringstream timeStr;
     timeStr << std::put_time(&tm, "%H:%M");
-    ScreenStyle big = style;
-    big.fontScale *= 1.4f;
-    DrawText(frame, 90, static_cast<int>(70 * scale), timeStr.str(), 220, 220, 230, big);
-
-    DrawText(frame, 16, static_cast<int>(140 * scale), "CPU", 160, 160, 170, style);
-    DrawText(frame, static_cast<int>(70 * scale), static_cast<int>(140 * scale),
-             std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 200, 200, 210, style);
-    DrawText(frame, 16, static_cast<int>(170 * scale), "FPS", 160, 160, 170, style);
-    DrawText(frame, static_cast<int>(70 * scale), static_cast<int>(170 * scale),
-             std::to_string(static_cast<int>(stats.fps)), 200, 200, 210, style);
-
+    DrawText(frame, 90, 70, timeStr.str(), 220, 220, 230, style);
     return frame;
 }
 
 static std::vector<uint8_t> RenderMinimal(const SystemStats& stats, const ScreenStyle& style) {
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 8, 8, 10);
-    float scale = style.fontScale;
-    DrawText(frame, 30, static_cast<int>(80 * scale),
-             std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 180, 180, 190, style);
-    DrawText(frame, 150, static_cast<int>(80 * scale),
-             std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 180, 180, 190, style);
-    DrawText(frame, 90, static_cast<int>(120 * scale),
-             std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, style);
+    DrawText(frame, 30, 80, std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 180, 180, 190, style);
+    DrawText(frame, 150, 80, std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 180, 180, 190, style);
     return frame;
 }
 
 static std::vector<uint8_t> RenderBars(const SystemStats& stats, const ScreenStyle& style) {
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 16, 16, 20);
-    float scale = style.fontScale;
-
     auto drawBar = [&](int y, float percent, const std::string& label) {
         DrawText(frame, 16, y, label, 160, 160, 170, style);
         int barW = static_cast<int>(180 * (percent / 100.0f));
-        FillRect(frame, static_cast<int>(80 * scale), y, barW, static_cast<int>(12 * scale), 114, 140, 217);
-        DrawText(frame, 270, y, std::to_string(static_cast<int>(percent)) + "%", 180, 180, 190, style);
+        FillRect(frame, 80, y, barW, 12, 114, 140, 217);
     };
-
-    int base = static_cast<int>(40 * scale);
-    int step = static_cast<int>(30 * scale);
-    drawBar(base, stats.cpuUsagePercent, "CPU");
-    drawBar(base + step, stats.gpuUsagePercent, "GPU");
-    drawBar(base + step * 2, stats.ramUsagePercent, "RAM");
-    drawBar(base + step * 3, stats.cpuTempC, "CT");
-    drawBar(base + step * 4, stats.gpuTempC, "GT");
-
+    drawBar(40, stats.cpuUsagePercent, "CPU");
+    drawBar(70, stats.gpuUsagePercent, "GPU");
+    drawBar(100, stats.ramUsagePercent, "RAM");
     return frame;
 }
 
@@ -288,7 +306,6 @@ static std::vector<uint8_t> RenderWaveform(const SystemStats& stats, const Scree
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 10, 10, 14);
     DrawText(frame, 16, 20, "Usage", 160, 160, 170, style);
-    DrawText(frame, 16, 200, std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, style);
     return frame;
 }
 
@@ -296,13 +313,23 @@ static std::vector<uint8_t> RenderCustomText(const SystemStats& stats, const std
                                              const ScreenStyle& style) {
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 14, 14, 18);
-    float scale = style.fontScale;
-    DrawText(frame, 20, static_cast<int>(90 * scale),
-             text.empty() ? "ClosedRGB" : text, 200, 200, 210, style);
-    DrawText(frame, 20, static_cast<int>(130 * scale),
-             std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 140, 140, 150, style);
-    DrawText(frame, 20, static_cast<int>(160 * scale),
-             std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, style);
+    DrawText(frame, 20, 90, text.empty() ? "ClosedRGB" : text, 200, 200, 210, style);
+    return frame;
+}
+
+static std::vector<uint8_t> RenderCustomMix(const SystemStats& stats, const std::set<Metric>& selected,
+                                            const ScreenStyle& style) {
+    std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
+    FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 14, 14, 18);
+    int y = 20;
+    for (Metric m : selected) {
+        if (y > ScreenRenderer::Height - 30) break;
+        DrawText(frame, 16, y, ScreenLayoutManager::GetMetricName(m), 160, 160, 170, style);
+        y += 28;
+    }
+    if (selected.empty()) {
+        DrawText(frame, 40, 100, "Select metrics", 140, 140, 150, style);
+    }
     return frame;
 }
 
@@ -318,6 +345,8 @@ std::vector<uint8_t> ScreenLayoutManager::Render(ScreenLayout layout, const Syst
         case ScreenLayout::Waveform: return RenderWaveform(stats, style);
         case ScreenLayout::CustomText: return RenderCustomText(stats, customText, style);
         case ScreenLayout::CustomMix: return RenderCustomMix(stats, selected, style);
+        case ScreenLayout::Gauges: return RenderGauges(stats, style);
+        case ScreenLayout::Dials: return RenderDials(stats, style);
     }
     return RenderStats(stats, style);
 }
