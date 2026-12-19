@@ -4,6 +4,7 @@
 #include "DeviceManager.h"
 #include "Color.h"
 #include "Logger.h"
+#include "Platform.h"
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
@@ -16,6 +17,8 @@ void PrintHelp() {
 }
 
 int main() {
+    Platform::Initialize();
+
     LOG_INFO("ClosedRGB starting...");
 
     DeviceManager manager;
