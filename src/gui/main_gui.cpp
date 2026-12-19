@@ -14,6 +14,7 @@
 #include "controllers/RyujinLCDController.h"
 #include "ScreenRenderer.h"
 #include "ScreenLayout.h"
+#include "FontLoader.h"
 #include "Effect.h"
 #include "Profile.h"
 #include "Config.h"
@@ -127,6 +128,9 @@ int main(int, char**) {
     int currentFont = 0;
     float fontScale = 1.0f;
     ScreenStyle screenStyle;
+
+    auto freeFonts = FontLoader::GetAvailableFonts();
+    int currentFreeFont = 0;
 
     std::set<Metric> selectedMetrics = {
         Metric::CpuTemp, Metric::CpuClock,
@@ -366,6 +370,25 @@ int main(int, char**) {
                 if (isSelected) ImGui::SetItemDefaultFocus();
             }
             ImGui::EndCombo();
+        }
+
+        if (fonts[currentFont] == FontStyle::FreeFontMode) {
+            if (ImGui::BeginCombo("Free Font", freeFonts[currentFreeFont].name.c_str())) {
+                for (int i = 0; i < static_cast<int>(freeFonts.size()); ++i) {
+                    bool isSelected = (currentFreeFont == i);
+                    if (ImGui::Selectable(freeFonts[i].name.c_str(), isSelected)) {
+                        currentFreeFont = i;
+                        screenStyle.freeFont = freeFonts[i].id;
+                        for (const auto& d : devices) {
+                            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                                lcd->SetStyle(screenStyle);
+                            }
+                        }
+                    }
+                    if (isSelected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
         }
 
         if (ImGui::SliderFloat("Font Scale", &fontScale, 0.5f, 2.0f)) {
