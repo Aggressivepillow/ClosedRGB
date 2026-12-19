@@ -1,0 +1,40 @@
+# Known Hardware (Owner)
+
+This file tracks the devices we are targeting so any AI or developer can continue without re-asking.
+
+## Priority Order
+1. Gigabyte motherboard (+ anything on its RGB/ARGB headers)
+2. G.Skill Trident Z Royal DDR5 (AMD version)
+3. Corsair Commander Core XT
+4. Lian Li fans (non-LCD + LCD) — last
+
+## Details
+
+### Gigabyte Motherboard
+- Brand: Gigabyte
+- Exact model: TBD
+- Controls onboard LEDs + ARGB headers
+- Alphacool GPU water blocks (x2) plug into motherboard ARGB headers (3-pin 5V JST)
+- OpenRGB controllers of interest:
+  - `Controllers/GigabyteRGBFusion2SMBus`
+  - `Controllers/GigabyteRGBFusion2USB`
+
+### G.Skill Trident Z Royal DDR5 (AMD)
+- SMBus / ENE controller
+- OpenRGB path: ENE DRAM controller family
+
+### Corsair Commander Core XT
+- USB HID
+- VID:PID `1B1C:0C2A`
+- OpenRGB has Commander Core support (see CorsairCommanderCore controllers)
+- Used for the D5 pump RGB (and any Corsair devices attached to it)
+
+### Lian Li Fans (later)
+- Non-LCD and LCD versions
+- Own USB hub / L-Connect protocol
+- Deferred
+
+## Notes
+- SMBus devices (motherboard + RAM) require PawnIO + Administrator on Windows.
+- USB devices (Commander Core XT) use hidapi.
+- Always close manufacturer software (GCC, iCUE, L-Connect) before testing.
