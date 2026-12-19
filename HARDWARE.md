@@ -6,7 +6,8 @@ This file tracks the devices we are targeting so any AI or developer can continu
 1. Gigabyte motherboard (+ anything on its RGB/ARGB headers)
 2. G.Skill Trident Z Royal DDR5 (AMD version)
 3. Corsair Commander Core XT
-4. Lian Li fans (non-LCD + LCD) — last
+4. ASUS ROG Ryujin II (AIO LCD screen)
+5. Lian Li fans (non-LCD + LCD) — last
 
 ## Details
 
@@ -29,6 +30,14 @@ This file tracks the devices we are targeting so any AI or developer can continu
 - OpenRGB has Commander Core support (see CorsairCommanderCore controllers)
 - Used for the D5 pump RGB (and any Corsair devices attached to it)
 
+### ASUS ROG Ryujin II (AIO)
+- USB ID: `0x0B05:0x1988` (typical for Ryujin II 360)
+- Pump / fan control: supported by liquidctl
+- LCD screen: 3.5" full-color. Official control via Armoury Crate or AIDA64.
+- Open-source LCD support is limited as of late 2026.
+- Goal: Custom live stats screen (CPU/GPU temp, usage, etc.)
+- Placeholder controller added: `RyujinLCDController`
+
 ### Lian Li Fans (later)
 - Non-LCD and LCD versions
 - Own USB hub / L-Connect protocol
@@ -36,5 +45,5 @@ This file tracks the devices we are targeting so any AI or developer can continu
 
 ## Notes
 - SMBus devices (motherboard + RAM) require PawnIO + Administrator on Windows.
-- USB devices (Commander Core XT) use hidapi.
-- Always close manufacturer software (GCC, iCUE, L-Connect) before testing.
+- USB devices (Commander Core XT, Ryujin) use hidapi.
+- Always close manufacturer software (GCC, iCUE, L-Connect, Armoury Crate) before testing.
