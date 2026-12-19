@@ -4,11 +4,14 @@
 #include <string>
 #include <vector>
 
-// Simple effect descriptions. Real timing/update logic can be added later.
 enum class EffectType {
     Static,
     Breathing,
     ColorCycle,
+    Starlight,
+    Raindrops,
+    Wave,
+    Spectrum,
     Off
 };
 
@@ -23,6 +26,7 @@ struct Effect {
         e.type = EffectType::Static;
         e.color = c;
         e.name = "Static";
+        e.speed = 1.0f;
         return e;
     }
 };
@@ -31,4 +35,5 @@ class EffectManager {
 public:
     static std::vector<Effect> GetBuiltInEffects();
     static Effect GetDefault();
+    static Effect Create(EffectType type, Color color = Color(114, 140, 217), float speed = 1.0f);
 };
