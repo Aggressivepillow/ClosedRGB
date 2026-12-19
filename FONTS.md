@@ -1,29 +1,29 @@
-# Free Fonts
+# Free Fonts & Visual Styles
 
-ClosedRGB supports free, open-source fonts for the Ryujin screen.
+## Fonts
+Free fonts are selectable in the GUI. When you choose **Free Font**, the program checks `assets/fonts/` for the corresponding `.ttf` file and marks it as loaded.
 
-## Built-in Styles
-- Block, Thin, Bold, Pixel, Wide, Tall (simple rendered styles)
+| Font              | File Name                  | License     |
+|-------------------|----------------------------|-------------|
+| Roboto            | Roboto-Regular.ttf         | Apache 2.0  |
+| Open Sans         | OpenSans-Regular.ttf       | OFL         |
+| Noto Sans         | NotoSans-Regular.ttf       | OFL         |
+| Source Code Pro   | SourceCodePro-Regular.ttf  | OFL         |
+| Inter             | Inter-Regular.ttf          | OFL         |
+| JetBrains Mono    | JetBrainsMono-Regular.ttf  | OFL         |
 
-## Free Fonts (Google Fonts / OFL / Apache)
+Drop the TTF files into `assets/fonts/` and they will be detected on next load.
 
-| Font              | License     | Source                                      |
-|-------------------|-------------|---------------------------------------------|
-| Roboto            | Apache 2.0  | https://fonts.google.com/specimen/Roboto    |
-| Open Sans         | OFL         | https://fonts.google.com/specimen/Open+Sans |
-| Noto Sans         | OFL         | https://fonts.google.com/specimen/Noto+Sans |
-| Source Code Pro   | OFL         | https://fonts.google.com/specimen/Source+Code+Pro |
-| Inter             | OFL         | https://fonts.google.com/specimen/Inter     |
-| JetBrains Mono    | OFL         | https://www.jetbrains.com/lp/mono/          |
+## Gauge Styles
+New layouts **Gauges** and **Dials** show usage and temperatures as:
 
-## Current Status
-- Free fonts are selectable in the GUI (under Font → Free Font).
-- Rendering is still a stub (block-based).
-- Real TTF loading can be added with FreeType later.
+- Arc
+- Circle
+- Bar
+- Radial
+- Needle
 
-## Adding a Real Font
-1. Download the TTF.
-2. Place it in `assets/fonts/`.
-3. Extend `FontLoader::RenderChar` to rasterize glyphs.
+These appear in the Layout dropdown. Gauge style can be changed independently.
 
-All listed fonts are free for personal use under their licenses.
+## Ryujin II Note
+The Ryujin II water block contains the pump and the 3.5" LCD. Fans are separate (on the radiator or elsewhere).
