@@ -10,18 +10,21 @@
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
-    std::cout << "  list                          - List detected devices\n";
-    std::cout << "  color <r> <g> <b>             - Set all devices to RGB\n";
-    std::cout << "  color <idx> <r> <g> <b>       - Set one device by index\n";
-    std::cout << "  hex <#RRGGBB>                 - Set all devices from hex\n";
-    std::cout << "  hex <idx> <#RRGGBB>           - Set one device from hex\n";
-    std::cout << "  effect <name>                 - Set effect on all devices\n";
-    std::cout << "  screen                        - Update Ryujin LCD with current stats\n";
-    std::cout << "  save                          - Save current colors as defaults\n";
-    std::cout << "  load                          - Load and apply saved defaults\n";
-    std::cout << "  detect                        - Rescan devices\n";
-    std::cout << "  help                          - Show this help\n";
-    std::cout << "  quit / exit                   - Exit\n\n";
+    std::cout << "  list                              - List detected devices\n";
+    std::cout << "  color <r> <g> <b>                 - Set all devices to RGB\n";
+    std::cout << "  color <idx> <r> <g> <b>           - Set one device by index\n";
+    std::cout << "  hex <#RRGGBB>                     - Set all devices from hex\n";
+    std::cout << "  hex <idx> <#RRGGBB>               - Set one device from hex\n";
+    std::cout << "  effect <name>                     - Set effect on all devices\n";
+    std::cout << "  effect <idx> <name>               - Set effect on one device\n";
+    std::cout << "  profile save <name>               - Save current state as profile\n";
+    std::cout << "  profile load <name>               - Load and apply a profile\n";
+    std::cout << "  screen                            - Update Ryujin LCD with current stats\n";
+    std::cout << "  save                              - Save current colors as defaults\n";
+    std::cout << "  load                              - Load and apply saved defaults\n";
+    std::cout << "  detect                            - Rescan devices\n";
+    std::cout << "  help                              - Show this help\n";
+    std::cout << "  quit / exit                       - Exit\n\n";
 }
 
 int main() {
@@ -76,19 +79,46 @@ int main() {
             }
         }
         else if (cmd == "effect") {
-            std::string name;
-            iss >> name;
-            auto effects = EffectManager::GetBuiltInEffects();
-            bool found = false;
-            for (const auto& e : effects) {
-                if (e.name == name) {
-                    manager.SetAllEffect(e);
-                    found = true;
-                    break;
+            std::string arg1, arg2;
+            iss >> arg1;
+            if (iss >> arg2) {
+                // effect <idx> <name>
+                int idx = std::stoi(arg1);
+                auto effects = EffectManager::GetBuiltInEffects();
+                bool found = false;
+                for (const auto& e : effects) {
+                    if (e.name == arg2) {
+                        manager.SetEffect(idx, e);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) LOG_WARN("Unknown effect");
+            } else {
+                // effect <name>
+                auto effects = EffectManager::GetBuiltInEffects();
+                bool found = false;
+                for (const auto& e : effects) {
+                    if (e.name == arg1) {
+                        manager.SetAllEffect(e);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    LOG_WARN("Unknown effect. Available: Static, Breathing, Color Cycle, Off");
                 }
             }
-            if (!found) {
-                LOG_WARN("Unknown effect. Available: Static, Breathing, Color Cycle, Off");
+        }
+        else if (cmd == "profile") {
+            std::string sub, name;
+            iss >> sub >> name;
+            if (sub == "save") {
+                manager.SaveProfile(name + ".profile", name);
+            } else if (sub == "load") {
+                manager.LoadAndApplyProfile(name + ".profile");
+            } else {
+                LOG_WARN("Usage: profile save <name>  or  profile load <name>");
             }
         }
         else if (cmd == "color") {
