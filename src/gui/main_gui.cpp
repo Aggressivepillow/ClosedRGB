@@ -12,6 +12,7 @@
 #include "Logger.h"
 #include "controllers/RyujinLCDController.h"
 #include "ScreenRenderer.h"
+#include "ScreenLayout.h"
 #include "Effect.h"
 #include "Profile.h"
 
@@ -75,7 +76,7 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(1100, 740, "ClosedRGB", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1100, 760, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -104,8 +105,14 @@ int main(int, char**) {
     auto effects = EffectManager::GetBuiltInEffects();
     int globalEffect = 0;
     float globalBrightness = 1.0f;
+    float globalHue = 0.0f;
+    float globalSaturation = 1.0f;
     bool globalReverse = false;
     char profileName[64] = "MyProfile";
+
+    auto layouts = ScreenLayoutManager::GetAvailable();
+    int currentLayout = 0;
+    char customText[64] = "ClosedRGB";
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -156,6 +163,8 @@ int main(int, char**) {
                     globalEffect = i;
                     Effect e = effects[i];
                     e.brightness = globalBrightness;
+                    e.hue = globalHue;
+                    e.saturation = globalSaturation;
                     e.reverse = globalReverse;
                     manager.SetAllEffect(e);
                 }
@@ -166,6 +175,12 @@ int main(int, char**) {
 
         if (ImGui::SliderFloat("Brightness", &globalBrightness, 0.0f, 1.0f)) {
             manager.SetAllBrightness(globalBrightness);
+        }
+        if (ImGui::SliderFloat("Hue", &globalHue, 0.0f, 1.0f)) {
+            manager.SetAllHue(globalHue);
+        }
+        if (ImGui::SliderFloat("Saturation", &globalSaturation, 0.0f, 1.0f)) {
+            manager.SetAllSaturation(globalSaturation);
         }
         if (ImGui::Checkbox("Reverse", &globalReverse)) {
             manager.SetAllReverse(globalReverse);
@@ -227,6 +242,8 @@ int main(int, char**) {
                     if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
                         Effect e = effects[i];
                         e.brightness = current.brightness;
+                        e.hue = current.hue;
+                        e.saturation = current.saturation;
                         e.reverse = current.reverse;
                         manager.SetEffect(selected, e);
                     }
@@ -239,6 +256,14 @@ int main(int, char**) {
             if (ImGui::SliderFloat("Dev Brightness", &devBright, 0.0f, 1.0f)) {
                 manager.SetBrightness(selected, devBright);
             }
+            float devHue = current.hue;
+            if (ImGui::SliderFloat("Dev Hue", &devHue, 0.0f, 1.0f)) {
+                manager.SetHue(selected, devHue);
+            }
+            float devSat = current.saturation;
+            if (ImGui::SliderFloat("Dev Saturation", &devSat, 0.0f, 1.0f)) {
+                manager.SetSaturation(selected, devSat);
+            }
             bool devRev = current.reverse;
             if (ImGui::Checkbox("Dev Reverse", &devRev)) {
                 manager.SetReverse(selected, devRev);
@@ -249,7 +274,34 @@ int main(int, char**) {
         ImGui::SameLine();
 
         ImGui::BeginChild("preview", ImVec2(0, 0), true);
-        ImGui::Text("Ryujin II Screen Preview");
+        ImGui::Text("Ryujin II Screen");
+
+        if (ImGui::BeginCombo("Layout", ScreenLayoutManager::GetName(layouts[currentLayout]).c_str())) {
+            for (int i = 0; i < static_cast<int>(layouts.size()); ++i) {
+                bool isSelected = (currentLayout == i);
+                if (ImGui::Selectable(ScreenLayoutManager::GetName(layouts[i]).c_str(), isSelected)) {
+                    currentLayout = i;
+                    for (const auto& d : devices) {
+                        if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                            lcd->SetLayout(layouts[i]);
+                        }
+                    }
+                }
+                if (isSelected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+
+        if (layouts[currentLayout] == ScreenLayout::CustomText) {
+            if (ImGui::InputText("Custom Text", customText, sizeof(customText))) {
+                for (const auto& d : devices) {
+                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                        lcd->SetCustomText(customText);
+                    }
+                }
+            }
+        }
+
         ImGui::Checkbox("Auto update screen", &autoUpdateScreen);
         ImGui::SameLine();
         if (ImGui::Button("Update Now")) {
