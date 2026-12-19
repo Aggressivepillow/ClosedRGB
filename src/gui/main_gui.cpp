@@ -6,6 +6,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <set>
 
 #include "DeviceManager.h"
 #include "Color.h"
@@ -113,6 +114,19 @@ int main(int, char**) {
     auto layouts = ScreenLayoutManager::GetAvailable();
     int currentLayout = 0;
     char customText[64] = "ClosedRGB";
+
+    std::set<Metric> selectedMetrics = {
+        Metric::CpuTemp, Metric::CpuClock,
+        Metric::GpuTemp, Metric::GpuClock,
+        Metric::RamUsage, Metric::Fps
+    };
+
+    const Metric allMetrics[] = {
+        Metric::CpuTemp, Metric::CpuUsage, Metric::CpuClock,
+        Metric::GpuTemp, Metric::GpuUsage, Metric::GpuClock,
+        Metric::RamUsage, Metric::RamTemp, Metric::RamClock,
+        Metric::LiquidTemp, Metric::PumpRpm, Metric::Fps
+    };
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -297,6 +311,26 @@ int main(int, char**) {
                 for (const auto& d : devices) {
                     if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
                         lcd->SetCustomText(customText);
+                    }
+                }
+            }
+        }
+
+        if (layouts[currentLayout] == ScreenLayout::CustomMix) {
+            ImGui::Text("Metrics");
+            bool changed = false;
+            for (Metric m : allMetrics) {
+                bool enabled = selectedMetrics.count(m) > 0;
+                if (ImGui::Checkbox(ScreenLayoutManager::GetMetricName(m).c_str(), &enabled)) {
+                    if (enabled) selectedMetrics.insert(m);
+                    else selectedMetrics.erase(m);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                for (const auto& d : devices) {
+                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                        lcd->SetSelectedMetrics(selectedMetrics);
                     }
                 }
             }
