@@ -58,7 +58,10 @@ enum class ROGVariant {
     Minimal,
     Neon,
     DarkGrid,
-    Soft
+    Soft,
+    Cyberpunk,
+    NightCity,
+    Glitch
 };
 
 struct ScreenStyle {
