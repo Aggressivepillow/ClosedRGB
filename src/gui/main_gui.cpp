@@ -102,7 +102,7 @@ int main(int, char**) {
     double lastScreenUpdate = 0.0;
 
     auto effects = EffectManager::GetBuiltInEffects();
-    int currentEffect = 0;
+    int globalEffect = 0;
     char profileName[64] = "MyProfile";
 
     while (!glfwWindowShouldClose(window)) {
@@ -146,12 +146,12 @@ int main(int, char**) {
         }
 
         ImGui::Spacing();
-        ImGui::Text("Effect");
-        if (ImGui::BeginCombo("##effect", effects[currentEffect].name.c_str())) {
+        ImGui::Text("Global Effect");
+        if (ImGui::BeginCombo("##globaleffect", effects[globalEffect].name.c_str())) {
             for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
-                bool isSelected = (currentEffect == i);
+                bool isSelected = (globalEffect == i);
                 if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
-                    currentEffect = i;
+                    globalEffect = i;
                     manager.SetAllEffect(effects[i]);
                 }
                 if (isSelected) ImGui::SetItemDefaultFocus();
@@ -164,24 +164,11 @@ int main(int, char**) {
         ImGui::Text("Profile");
         ImGui::InputText("Name", profileName, sizeof(profileName));
         if (ImGui::Button("Save Profile")) {
-            Profile p;
-            p.name = profileName;
-            const auto& devices = manager.GetDevices();
-            for (const auto& d : devices) {
-                DeviceState s;
-                s.deviceName = d->GetName();
-                s.color = Color(114, 140, 217);
-                s.effect = effects[currentEffect];
-                p.devices.push_back(s);
-            }
-            ProfileManager::Save(std::string(profileName) + ".profile", p);
+            manager.SaveProfile(std::string(profileName) + ".profile", profileName);
         }
         ImGui::SameLine();
         if (ImGui::Button("Load Profile")) {
-            Profile p;
-            if (ProfileManager::Load(std::string(profileName) + ".profile", p)) {
-                LOG_INFO("Loaded profile " << p.name);
-            }
+            manager.LoadAndApplyProfile(std::string(profileName) + ".profile");
         }
 
         ImGui::Spacing();
@@ -210,6 +197,26 @@ int main(int, char**) {
                     static_cast<uint8_t>(deviceColor[0] * 255),
                     static_cast<uint8_t>(deviceColor[1] * 255),
                     static_cast<uint8_t>(deviceColor[2] * 255));
+            }
+
+            ImGui::Text("Device Effect");
+            Effect current = manager.GetEffect(selected);
+            int deviceEffectIdx = 0;
+            for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
+                if (effects[i].name == current.name) {
+                    deviceEffectIdx = i;
+                    break;
+                }
+            }
+            if (ImGui::BeginCombo("##deviceeffect", effects[deviceEffectIdx].name.c_str())) {
+                for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
+                    bool isSelected = (deviceEffectIdx == i);
+                    if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
+                        manager.SetEffect(selected, effects[i]);
+                    }
+                    if (isSelected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
             }
         }
         ImGui::EndChild();
