@@ -66,6 +66,8 @@ void DeviceManager::ListDevices() const {
         if (i < currentEffects_.size()) {
             std::cout << "  effect=" << currentEffects_[i].name
                       << " bright=" << currentEffects_[i].brightness
+                      << " hue=" << currentEffects_[i].hue
+                      << " sat=" << currentEffects_[i].saturation
                       << (currentEffects_[i].reverse ? " rev" : "");
         }
         std::cout << "\n";
@@ -150,6 +152,34 @@ void DeviceManager::SetBrightness(int deviceIndex, float brightness) {
 void DeviceManager::SetAllBrightness(float brightness) {
     for (size_t i = 0; i < currentEffects_.size(); ++i) {
         currentEffects_[i].brightness = std::max(0.0f, std::min(1.0f, brightness));
+        effectEngines_[i]->SetEffect(currentEffects_[i]);
+    }
+}
+
+void DeviceManager::SetHue(int deviceIndex, float hue) {
+    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
+    currentEffects_[deviceIndex].hue = std::fmod(hue, 1.0f);
+    if (currentEffects_[deviceIndex].hue < 0) currentEffects_[deviceIndex].hue += 1.0f;
+    effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
+}
+
+void DeviceManager::SetAllHue(float hue) {
+    for (size_t i = 0; i < currentEffects_.size(); ++i) {
+        currentEffects_[i].hue = std::fmod(hue, 1.0f);
+        if (currentEffects_[i].hue < 0) currentEffects_[i].hue += 1.0f;
+        effectEngines_[i]->SetEffect(currentEffects_[i]);
+    }
+}
+
+void DeviceManager::SetSaturation(int deviceIndex, float saturation) {
+    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
+    currentEffects_[deviceIndex].saturation = std::max(0.0f, std::min(1.0f, saturation));
+    effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
+}
+
+void DeviceManager::SetAllSaturation(float saturation) {
+    for (size_t i = 0; i < currentEffects_.size(); ++i) {
+        currentEffects_[i].saturation = std::max(0.0f, std::min(1.0f, saturation));
         effectEngines_[i]->SetEffect(currentEffects_[i]);
     }
 }
