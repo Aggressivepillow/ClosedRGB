@@ -108,6 +108,7 @@ int main(int, char**) {
     char effectPresetName[64] = "MyEffect";
     char screenPresetName[64] = "MyScreen";
     char syncGroupName[64] = "Main";
+    char logoText[32] = "ROG";
 
     auto layouts = ScreenLayoutManager::GetAvailable();
     int currentLayout = 0;
@@ -123,6 +124,9 @@ int main(int, char**) {
 
     auto gauges = ScreenLayoutManager::GetGauges();
     int currentGauge = 0;
+
+    auto rogVariants = ScreenLayoutManager::GetROGVariants();
+    int currentROGVariant = 0;
 
     CorsairFanStub fanStub;
     int fanSpeed = 50;
@@ -418,6 +422,34 @@ int main(int, char**) {
             ImGui::EndCombo();
         }
 
+        if (layouts[currentLayout] == ScreenLayout::ROGGrid) {
+            if (ImGui::BeginCombo("ROG Variant", ScreenLayoutManager::GetROGVariantName(rogVariants[currentROGVariant]).c_str())) {
+                for (int i = 0; i < static_cast<int>(rogVariants.size()); ++i) {
+                    bool isSelected = (currentROGVariant == i);
+                    if (ImGui::Selectable(ScreenLayoutManager::GetROGVariantName(rogVariants[i]).c_str(), isSelected)) {
+                        currentROGVariant = i;
+                        screenStyle.rogVariant = rogVariants[i];
+                        for (const auto& d : devices) {
+                            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                                lcd->SetStyle(screenStyle);
+                            }
+                        }
+                    }
+                    if (isSelected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+
+            if (ImGui::InputText("Logo Text", logoText, sizeof(logoText))) {
+                screenStyle.logoText = logoText;
+                for (const auto& d : devices) {
+                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                        lcd->SetStyle(screenStyle);
+                    }
+                }
+            }
+        }
+
         if (layouts[currentLayout] == ScreenLayout::Gauges || layouts[currentLayout] == ScreenLayout::Dials) {
             if (ImGui::BeginCombo("Gauge Style", ScreenLayoutManager::GetGaugeName(gauges[currentGauge]).c_str())) {
                 for (int i = 0; i < static_cast<int>(gauges.size()); ++i) {
@@ -569,7 +601,6 @@ int main(int, char**) {
         }
 
         if (useStatMapping) {
-            // Stub stats for demo
             SystemStats dummy;
             dummy.cpuTempC = 59.0f;
             dummy.gpuClockMHz = 3103.0f;
