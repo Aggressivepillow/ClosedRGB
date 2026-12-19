@@ -95,6 +95,7 @@ if(BUILD_TESTS)
         tests/test_devicemanager.cpp
         tests/test_config.cpp
         tests/test_effects.cpp
+        tests/test_effectengine.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core
