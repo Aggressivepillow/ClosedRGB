@@ -6,6 +6,7 @@
 #include "Logger.h"
 #include "Platform.h"
 #include "controllers/RyujinLCDController.h"
+#include "Effect.h"
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
@@ -14,6 +15,7 @@ void PrintHelp() {
     std::cout << "  color <idx> <r> <g> <b>       - Set one device by index\n";
     std::cout << "  hex <#RRGGBB>                 - Set all devices from hex\n";
     std::cout << "  hex <idx> <#RRGGBB>           - Set one device from hex\n";
+    std::cout << "  effect <name>                 - Set effect on all devices\n";
     std::cout << "  screen                        - Update Ryujin LCD with current stats\n";
     std::cout << "  save                          - Save current colors as defaults\n";
     std::cout << "  load                          - Load and apply saved defaults\n";
@@ -71,6 +73,22 @@ int main() {
                     lcd->UpdateScreen();
                     LOG_INFO("Ryujin screen updated");
                 }
+            }
+        }
+        else if (cmd == "effect") {
+            std::string name;
+            iss >> name;
+            auto effects = EffectManager::GetBuiltInEffects();
+            bool found = false;
+            for (const auto& e : effects) {
+                if (e.name == name) {
+                    manager.SetAllEffect(e);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                LOG_WARN("Unknown effect. Available: Static, Breathing, Color Cycle, Off");
             }
         }
         else if (cmd == "color") {
