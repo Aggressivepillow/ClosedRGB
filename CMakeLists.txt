@@ -13,8 +13,9 @@ enable_testing()
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     src/*.cpp
 )
-# Exclude main.cpp from the library
+# Exclude main.cpp and GUI from the library
 list(FILTER CORE_SOURCES EXCLUDE REGEX ".*main\\.cpp$")
+list(FILTER CORE_SOURCES EXCLUDE REGEX ".*/gui/.*")
 
 add_library(ClosedRGB_Core STATIC ${CORE_SOURCES})
 target_include_directories(ClosedRGB_Core PUBLIC
@@ -33,7 +34,6 @@ target_link_libraries(ClosedRGB_CLI PRIVATE ClosedRGB_Core)
 #-----------------------------------------------------------#
 option(BUILD_GUI "Build the ImGui GUI" ON)
 if(BUILD_GUI)
-    # Dear ImGui (fetch if not present)
     include(FetchContent)
     FetchContent_Declare(
         imgui
@@ -42,7 +42,6 @@ if(BUILD_GUI)
     )
     FetchContent_MakeAvailable(imgui)
 
-    # Simple backend using GLFW + OpenGL (common lightweight combo)
     FetchContent_Declare(
         glfw
         GIT_REPOSITORY https://github.com/glfw/glfw.git
@@ -71,7 +70,6 @@ if(BUILD_GUI)
     target_link_libraries(ClosedRGB_GUI PRIVATE
         ClosedRGB_Core
         glfw
-        # OpenGL is usually available on Windows without extra linking
     )
 
     if(WIN32)
@@ -95,6 +93,7 @@ if(BUILD_TESTS)
     add_executable(ClosedRGB_Tests
         tests/test_color.cpp
         tests/test_devicemanager.cpp
+        tests/test_config.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core
