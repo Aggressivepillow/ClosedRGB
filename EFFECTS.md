@@ -1,6 +1,6 @@
 # Effects
 
-ClosedRGB supports several built-in effects. Each effect has a speed multiplier (default values shown).
+ClosedRGB supports several built-in effects. Each effect has speed, brightness, and direction controls.
 
 ## Available Effects
 
@@ -15,10 +15,11 @@ ClosedRGB supports several built-in effects. Each effect has a speed multiplier 
 | Spectrum      | Spectrum     | 0.6           | Smooth rainbow shift                     |
 | Off           | Off          | 0.0           | Turns lighting off                       |
 
-## Speed
-- Higher speed = faster animation.
-- Speed is stored per effect and can be changed in code or future UI.
-- CLI currently uses the default speeds. GUI can be extended to expose a speed slider.
+## Controls
+
+- **Speed** — Higher = faster animation (default values shown above).
+- **Brightness** — 0.0 (off) to 1.0 (full). Applied after the effect is calculated.
+- **Reverse** — Flips the animation direction (negative time).
 
 ## Usage
 
@@ -31,7 +32,9 @@ effect Spectrum
 
 **GUI**
 - Global effect dropdown
-- Per-device effect dropdown (when a device is selected)
+- Per-device effect dropdown
+- Brightness slider (applies to current effect)
+- Reverse checkbox
 - Auto-update checkbox drives the animation
 
 Effects are applied through `EffectEngine` and pushed to devices via `DeviceManager::UpdateEffects()`.
