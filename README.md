@@ -13,6 +13,13 @@ Based on the reverse-engineered protocols from [OpenRGB](https://gitlab.com/Calc
 ## Architecture
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design notes, project layout, and instructions on how to add new devices. This file is intended to help any AI or developer continue the project.
 
+## License
+GPL-2.0. See [LICENSE](LICENSE).  
+Controller code adapted from OpenRGB is also GPL-2.0.
+
+## Dependencies
+See [dependencies/README.md](dependencies/README.md) for hidapi (USB) and SMBus/PawnIO (Windows) setup notes.
+
 ## Current Status
 Placeholder project structure with clear interfaces. Controllers for specific hardware will be added once devices are identified.
 
