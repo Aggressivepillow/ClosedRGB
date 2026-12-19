@@ -15,10 +15,7 @@ void DeviceManager::DetectDevices() {
     devices_.push_back(std::make_unique<GigabyteController>());
     devices_.push_back(std::make_unique<GSkillController>());
     devices_.push_back(std::make_unique<CorsairCommanderController>());
-
-    // Multiple Ryujin LCD instances (for testing multi-display support)
-    devices_.push_back(std::make_unique<RyujinLCDController>(0));
-    devices_.push_back(std::make_unique<RyujinLCDController>(1));
+    devices_.push_back(std::make_unique<RyujinLCDController>());
 
     for (size_t i = 0; i < devices_.size(); ++i) {
         effectEngines_.push_back(std::make_unique<EffectEngine>());
