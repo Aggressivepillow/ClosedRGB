@@ -14,7 +14,9 @@ enum class ScreenLayout {
     Bars,
     Waveform,
     CustomText,
-    CustomMix
+    CustomMix,
+    Gauges,
+    Dials
 };
 
 enum class Metric {
@@ -42,10 +44,19 @@ enum class FontStyle {
     FreeFontMode
 };
 
+enum class GaugeStyle {
+    Arc,
+    Circle,
+    Bar,
+    Radial,
+    Needle
+};
+
 struct ScreenStyle {
     float fontScale = 1.0f;
     FontStyle font = FontStyle::Block;
     FreeFont freeFont = FreeFont::Roboto;
+    GaugeStyle gauge = GaugeStyle::Arc;
 };
 
 class ScreenLayoutManager {
@@ -55,6 +66,8 @@ public:
     static std::string GetMetricName(Metric m);
     static std::string GetFontName(FontStyle font);
     static std::vector<FontStyle> GetFonts();
+    static std::vector<GaugeStyle> GetGauges();
+    static std::string GetGaugeName(GaugeStyle g);
     static std::vector<uint8_t> Render(ScreenLayout layout, const SystemStats& stats,
                                        const std::string& customText = "",
                                        const std::set<Metric>& selected = {},
