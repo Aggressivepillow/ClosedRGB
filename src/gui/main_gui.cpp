@@ -23,6 +23,9 @@
 #include "Hotkeys.h"
 #include "FanControl.h"
 #include "Tray.h"
+#include "Sync.h"
+#include "AudioReactive.h"
+#include "StatMapping.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -70,6 +73,12 @@ int main(int, char**) {
     manager.LoadDefaults();
     manager.ApplyDefaults();
 
+    SyncManager sync;
+    StubAudioSource audioStub;
+    AudioReactiveEffect audioEffect;
+    audioEffect.SetSource(&audioStub);
+    StatColorMapper statMapper;
+
     std::string lastProfile = Config::GetLastProfile();
     if (!lastProfile.empty()) {
         manager.LoadAndApplyProfile(lastProfile + ".profile");
@@ -83,7 +92,10 @@ int main(int, char**) {
     bool autoUpdateEffects = true;
     bool loadLastOnStartup = !lastProfile.empty();
     bool darkTheme = true;
+    bool useAudioReactive = false;
+    bool useStatMapping = false;
     double lastScreenUpdate = 0.0;
+    double lastAudioUpdate = 0.0;
 
     auto effects = EffectManager::GetBuiltInEffects();
     int globalEffect = 0;
@@ -95,6 +107,7 @@ int main(int, char**) {
     char profileName[64] = "MyProfile";
     char effectPresetName[64] = "MyEffect";
     char screenPresetName[64] = "MyScreen";
+    char syncGroupName[64] = "Main";
 
     auto layouts = ScreenLayoutManager::GetAvailable();
     int currentLayout = 0;
@@ -114,6 +127,9 @@ int main(int, char**) {
     CorsairFanStub fanStub;
     int fanSpeed = 50;
 
+    int positionIndex = 0;
+    const char* positions[] = {"Front", "Rear", "Left", "Right", "Top", "Bottom", "Center"};
+
     std::set<Metric> selectedMetrics = {
         Metric::CpuTemp, Metric::CpuClock,
         Metric::GpuTemp, Metric::GpuClock,
@@ -129,13 +145,11 @@ int main(int, char**) {
 
     bool showLog = false;
 
-    // Simple hotkey example
     HotkeyManager::Register("F1", [&]() { showLog = !showLog; });
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
 
-        // Basic hotkey check (F1)
         if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
             HotkeyManager::Process("F1");
         }
@@ -227,6 +241,27 @@ int main(int, char**) {
             manager.SetAllReverse(globalReverse);
         }
         ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
+
+        ImGui::Spacing();
+        ImGui::Text("Sync & Reactive");
+        ImGui::Checkbox("Audio Reactive", &useAudioReactive);
+        ImGui::Checkbox("Stat Color Mapping", &useStatMapping);
+
+        ImGui::InputText("Group Name", syncGroupName, sizeof(syncGroupName));
+        if (ImGui::Button("Add Sync Group")) {
+            SyncGroup g;
+            g.name = syncGroupName;
+            for (int idx : multiSelected) g.deviceIndices.insert(idx);
+            sync.AddGroup(g);
+        }
+
+        if (selected >= 0) {
+            ImGui::Combo("Position", &positionIndex, positions, 7);
+            if (ImGui::Button("Set Position")) {
+                DevicePosition pos = static_cast<DevicePosition>(positionIndex);
+                sync.SetPosition(selected, pos, 0.5f, 0.5f);
+            }
+        }
 
         ImGui::Spacing();
         ImGui::Text("Effect Preset");
@@ -527,9 +562,29 @@ int main(int, char**) {
             lastScreenUpdate = now;
         }
 
+        if (useAudioReactive && (now - lastAudioUpdate) > 0.05) {
+            Color c = audioEffect.Update(0.05f);
+            manager.SetAllColor(c.r, c.g, c.b);
+            lastAudioUpdate = now;
+        }
+
+        if (useStatMapping) {
+            // Stub stats for demo
+            SystemStats dummy;
+            dummy.cpuTempC = 59.0f;
+            dummy.gpuClockMHz = 3103.0f;
+            dummy.ramClockMHz = 3000.0f;
+            dummy.cpuClockMHz = 5425.0f;
+            dummy.fps = 165.0f;
+            Color c = statMapper.Map(dummy);
+            manager.SetAllColor(c.r, c.g, c.b);
+        }
+
         if (autoUpdateEffects) {
             manager.UpdateEffects();
         }
+
+        sync.Advance(0.016f);
 
         if (screenTexture != 0) {
             ImGui::Image((ImTextureID)(intptr_t)screenTexture,
