@@ -31,6 +31,11 @@ enum class Metric {
     Fps
 };
 
+struct ScreenStyle {
+    float fontScale = 1.0f;   // 0.5 – 2.0
+    int fontSize = 1;         // 1 = normal, 2 = large
+};
+
 class ScreenLayoutManager {
 public:
     static std::vector<ScreenLayout> GetAvailable();
@@ -38,5 +43,6 @@ public:
     static std::string GetMetricName(Metric m);
     static std::vector<uint8_t> Render(ScreenLayout layout, const SystemStats& stats,
                                        const std::string& customText = "",
-                                       const std::set<Metric>& selected = {});
+                                       const std::set<Metric>& selected = {},
+                                       const ScreenStyle& style = {});
 };
