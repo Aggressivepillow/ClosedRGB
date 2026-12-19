@@ -18,44 +18,14 @@
 #include "Effect.h"
 #include "Profile.h"
 #include "Config.h"
+#include "Theme.h"
+#include "Presets.h"
+#include "Hotkeys.h"
+#include "FanControl.h"
+#include "Tray.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
-}
-
-static void ApplyTheme() {
-    ImGuiStyle& style = ImGui::GetStyle();
-    ImVec4* colors = style.Colors;
-
-    colors[ImGuiCol_WindowBg]           = ImVec4(0.12f, 0.12f, 0.14f, 1.00f);
-    colors[ImGuiCol_ChildBg]            = ImVec4(0.10f, 0.10f, 0.12f, 1.00f);
-    colors[ImGuiCol_PopupBg]            = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    colors[ImGuiCol_Border]             = ImVec4(0.25f, 0.25f, 0.28f, 1.00f);
-    colors[ImGuiCol_FrameBg]            = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
-    colors[ImGuiCol_FrameBgHovered]     = ImVec4(0.22f, 0.22f, 0.25f, 1.00f);
-    colors[ImGuiCol_FrameBgActive]      = ImVec4(0.25f, 0.25f, 0.28f, 1.00f);
-    colors[ImGuiCol_TitleBg]            = ImVec4(0.10f, 0.10f, 0.12f, 1.00f);
-    colors[ImGuiCol_TitleBgActive]      = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    colors[ImGuiCol_MenuBarBg]          = ImVec4(0.12f, 0.12f, 0.14f, 1.00f);
-
-    const ImVec4 lilac      = ImVec4(0.72f, 0.55f, 0.85f, 1.00f);
-    const ImVec4 lilacHover = ImVec4(0.80f, 0.65f, 0.92f, 1.00f);
-    const ImVec4 lilacActive= ImVec4(0.65f, 0.48f, 0.78f, 1.00f);
-
-    colors[ImGuiCol_Button]             = lilac;
-    colors[ImGuiCol_ButtonHovered]      = lilacHover;
-    colors[ImGuiCol_ButtonActive]       = lilacActive;
-    colors[ImGuiCol_Header]             = ImVec4(0.72f, 0.55f, 0.85f, 0.40f);
-    colors[ImGuiCol_HeaderHovered]      = ImVec4(0.72f, 0.55f, 0.85f, 0.60f);
-    colors[ImGuiCol_HeaderActive]       = ImVec4(0.72f, 0.55f, 0.85f, 0.80f);
-    colors[ImGuiCol_SliderGrab]         = lilac;
-    colors[ImGuiCol_SliderGrabActive]   = lilacActive;
-    colors[ImGuiCol_CheckMark]          = lilac;
-    colors[ImGuiCol_Text]               = ImVec4(0.92f, 0.92f, 0.94f, 1.00f);
-
-    style.WindowRounding = 6.0f;
-    style.FrameRounding  = 4.0f;
-    style.GrabRounding   = 4.0f;
 }
 
 static GLuint screenTexture = 0;
@@ -89,7 +59,8 @@ int main(int, char**) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    ApplyTheme();
+    ThemeManager::ApplyToImGui();
+    TrayManager::Init();
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init(glsl_version);
@@ -106,9 +77,12 @@ int main(int, char**) {
 
     float globalColor[3] = {0.72f, 0.55f, 0.85f};
     int selected = -1;
+    std::set<int> multiSelected;
+    bool applyToSelectedOnly = false;
     bool autoUpdateScreen = true;
     bool autoUpdateEffects = true;
     bool loadLastOnStartup = !lastProfile.empty();
+    bool darkTheme = true;
     double lastScreenUpdate = 0.0;
 
     auto effects = EffectManager::GetBuiltInEffects();
@@ -119,6 +93,8 @@ int main(int, char**) {
     float globalSpeed = 1.0f;
     bool globalReverse = false;
     char profileName[64] = "MyProfile";
+    char effectPresetName[64] = "MyEffect";
+    char screenPresetName[64] = "MyScreen";
 
     auto layouts = ScreenLayoutManager::GetAvailable();
     int currentLayout = 0;
@@ -135,6 +111,9 @@ int main(int, char**) {
     auto gauges = ScreenLayoutManager::GetGauges();
     int currentGauge = 0;
 
+    CorsairFanStub fanStub;
+    int fanSpeed = 50;
+
     std::set<Metric> selectedMetrics = {
         Metric::CpuTemp, Metric::CpuClock,
         Metric::GpuTemp, Metric::GpuClock,
@@ -150,8 +129,16 @@ int main(int, char**) {
 
     bool showLog = false;
 
+    // Simple hotkey example
+    HotkeyManager::Register("F1", [&]() { showLog = !showLog; });
+
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+
+        // Basic hotkey check (F1)
+        if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
+            HotkeyManager::Process("F1");
+        }
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
@@ -168,16 +155,16 @@ int main(int, char**) {
         if (ImGui::Button("Rescan")) {
             manager.DetectDevices();
             selected = -1;
+            multiSelected.clear();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Save Defaults")) {
-            manager.SaveDefaults();
+        if (ImGui::Button(darkTheme ? "Light Theme" : "Dark Theme")) {
+            darkTheme = !darkTheme;
+            ThemeManager::SetTheme(darkTheme ? Theme::Dark : Theme::Light);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Load Defaults")) {
-            if (manager.LoadDefaults()) {
-                manager.ApplyDefaults();
-            }
+        if (ImGui::Button("Minimize to Tray")) {
+            TrayManager::MinimizeToTray();
         }
         ImGui::SameLine();
         if (ImGui::Button(showLog ? "Hide Log" : "Show Log")) {
@@ -187,11 +174,15 @@ int main(int, char**) {
 
         ImGui::BeginChild("devices", ImVec2(420, 0), true);
         ImGui::Text("All Devices");
+        ImGui::Checkbox("Apply to selected only", &applyToSelectedOnly);
+
         if (ImGui::ColorEdit3("##global", globalColor)) {
-            manager.SetAllColor(
-                static_cast<uint8_t>(globalColor[0] * 255),
-                static_cast<uint8_t>(globalColor[1] * 255),
-                static_cast<uint8_t>(globalColor[2] * 255));
+            if (!applyToSelectedOnly || multiSelected.empty()) {
+                manager.SetAllColor(
+                    static_cast<uint8_t>(globalColor[0] * 255),
+                    static_cast<uint8_t>(globalColor[1] * 255),
+                    static_cast<uint8_t>(globalColor[2] * 255));
+            }
         }
 
         ImGui::Spacing();
@@ -238,6 +229,28 @@ int main(int, char**) {
         ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
 
         ImGui::Spacing();
+        ImGui::Text("Effect Preset");
+        ImGui::InputText("##epname", effectPresetName, sizeof(effectPresetName));
+        if (ImGui::Button("Save Effect Preset")) {
+            EffectPreset p;
+            p.name = effectPresetName;
+            p.effect = effects[globalEffect];
+            p.effect.brightness = globalBrightness;
+            p.effect.hue = globalHue;
+            p.effect.saturation = globalSaturation;
+            p.effect.speed = globalSpeed;
+            p.effect.reverse = globalReverse;
+            PresetManager::SaveEffectPreset(std::string("presets/effects/") + effectPresetName + ".epreset", p);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Load Effect Preset")) {
+            EffectPreset p;
+            if (PresetManager::LoadEffectPreset(std::string("presets/effects/") + effectPresetName + ".epreset", p)) {
+                manager.SetAllEffect(p.effect);
+            }
+        }
+
+        ImGui::Spacing();
         ImGui::Text("Profile");
         ImGui::InputText("Name", profileName, sizeof(profileName));
         if (ImGui::Button("Save Profile")) {
@@ -269,6 +282,12 @@ int main(int, char**) {
         const auto& devices = manager.GetDevices();
         for (size_t i = 0; i < devices.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
+            bool isMulti = multiSelected.count(static_cast<int>(i)) > 0;
+            if (ImGui::Checkbox("##ms", &isMulti)) {
+                if (isMulti) multiSelected.insert(static_cast<int>(i));
+                else multiSelected.erase(static_cast<int>(i));
+            }
+            ImGui::SameLine();
             bool isSelected = (selected == static_cast<int>(i));
             if (ImGui::Selectable(devices[i]->GetName().c_str(), isSelected)) {
                 selected = static_cast<int>(i);
@@ -282,6 +301,12 @@ int main(int, char**) {
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Text("Selected: %s", devices[selected]->GetName().c_str());
+
+            if (devices[selected]->GetName().find("Corsair") != std::string::npos) {
+                if (ImGui::SliderInt("Fan Speed", &fanSpeed, 0, 100)) {
+                    fanStub.SetSpeed(fanSpeed);
+                }
+            }
 
             static float deviceColor[3] = {0.72f, 0.55f, 0.85f};
             if (ImGui::ColorEdit3("##device", deviceColor)) {
@@ -423,6 +448,33 @@ int main(int, char**) {
             }
         }
 
+        ImGui::Spacing();
+        ImGui::Text("Screen Preset");
+        ImGui::InputText("##spname", screenPresetName, sizeof(screenPresetName));
+        if (ImGui::Button("Save Screen Preset")) {
+            ScreenPreset sp;
+            sp.name = screenPresetName;
+            sp.layout = layouts[currentLayout];
+            sp.style = screenStyle;
+            sp.metrics = selectedMetrics;
+            sp.customText = customText;
+            PresetManager::SaveScreenPreset(std::string("presets/screens/") + screenPresetName + ".spreset", sp);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Load Screen Preset")) {
+            ScreenPreset sp;
+            if (PresetManager::LoadScreenPreset(std::string("presets/screens/") + screenPresetName + ".spreset", sp)) {
+                for (const auto& d : devices) {
+                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                        lcd->SetLayout(sp.layout);
+                        lcd->SetStyle(sp.style);
+                        lcd->SetSelectedMetrics(sp.metrics);
+                        lcd->SetCustomText(sp.customText);
+                    }
+                }
+            }
+        }
+
         if (layouts[currentLayout] == ScreenLayout::CustomText) {
             if (ImGui::InputText("Custom Text", customText, sizeof(customText))) {
                 for (const auto& d : devices) {
@@ -508,7 +560,7 @@ int main(int, char**) {
         int display_w, display_h;
         glfwGetFramebufferSize(window, &display_w, &display_h);
         glViewport(0, 0, display_w, display_h);
-        glClearColor(0.10f, 0.10f, 0.12f, 1.00f);
+        glClearColor(darkTheme ? 0.10f : 0.94f, darkTheme ? 0.10f : 0.94f, darkTheme ? 0.12f : 0.96f, 1.00f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
