@@ -46,6 +46,10 @@ static void DrawChar(std::vector<uint8_t>& frame, int x, int y, char c,
             w = static_cast<int>(3 * scale);
             h = static_cast<int>(10 * scale);
             break;
+        case FontStyle::FreeFontMode:
+            w = static_cast<int>(5 * scale);
+            h = static_cast<int>(7 * scale);
+            break;
         case FontStyle::Block:
         default:
             break;
@@ -65,6 +69,7 @@ static void DrawText(std::vector<uint8_t>& frame, int x, int y,
         case FontStyle::Pixel: spacing = static_cast<int>(6 * style.fontScale); break;
         case FontStyle::Wide: spacing = static_cast<int>(9 * style.fontScale); break;
         case FontStyle::Tall: spacing = static_cast<int>(5 * style.fontScale); break;
+        case FontStyle::FreeFontMode: spacing = static_cast<int>(7 * style.fontScale); break;
         default: break;
     }
 
@@ -94,7 +99,8 @@ std::vector<FontStyle> ScreenLayoutManager::GetFonts() {
         FontStyle::Bold,
         FontStyle::Pixel,
         FontStyle::Wide,
-        FontStyle::Tall
+        FontStyle::Tall,
+        FontStyle::FreeFontMode
     };
 }
 
@@ -119,6 +125,7 @@ std::string ScreenLayoutManager::GetFontName(FontStyle font) {
         case FontStyle::Pixel: return "Pixel";
         case FontStyle::Wide: return "Wide";
         case FontStyle::Tall: return "Tall";
+        case FontStyle::FreeFontMode: return "Free Font";
     }
     return "Block";
 }
