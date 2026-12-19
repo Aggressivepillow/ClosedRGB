@@ -1,58 +1,101 @@
 # ClosedRGB Architecture
 
-This document exists so any AI (or human) can continue the project without losing context.
+Standalone, low-overhead RGB + display control for the owner's hardware.  
+No OpenRGB process required at runtime. GPL-2.0.
 
-## Design Goals
-- Standalone (no OpenRGB process required at runtime)
-- Low overhead
-- Only the devices the owner actually has
-- Easy to extend with new controllers
+## Goals
+- Control only the devices the owner has
+- Minimal overhead
+- Easy to extend with real protocol implementations
+- Custom Ryujin II LCD screen (no Armoury Crate)
+- Works with CLI and GUI
 
-## Known Hardware
-See [HARDWARE.md](HARDWARE.md) for the owner's devices and priority order.
+## Current Device Targets
+See [HARDWARE.md](HARDWARE.md).
 
-Current focus (in order):
-1. Gigabyte motherboard (RGB Fusion 2) + ARGB headers (Alphacool GPU blocks)
+1. Gigabyte motherboard (RGB Fusion 2 + ARGB headers / Alphacool blocks)
 2. G.Skill Trident Z Royal DDR5 (ENE SMBus)
 3. Corsair Commander Core XT (USB HID)
-4. Lian Li (deferred)
+4. ASUS Ryujin II LCD (custom stats screen)
+5. Lian Li fans (deferred)
 
 ## Project Layout
 ```
 include/
-  RGBDevice.h          ← Base interface all devices implement
-  DeviceManager.h      ← Owns the list of devices
-src/
-  main.cpp             ← CLI entry point
-  DeviceManager.cpp    ← Detection + control logic
-  controllers/         ← Hardware-specific implementations
+  RGBDevice.h              Base device interface
+  DeviceManager.h          Owns devices + defaults
+  Color.h                  RGB + hex helpers
+  Logger.h                 Simple logging macros
+  Platform.h               Elevation / platform helpers
+  Config.h                 Simple profile save/load
+  SystemStats.h            Stats provider interface
+  ScreenRenderer.h         Ryujin frame generator
+  controllers/
     GigabyteController.h
     GSkillController.h
     CorsairCommanderController.h
-src/gui/             ← ImGui GUI (dark grey + lilac)
-tests/                 ← Google Test
-dependencies/          ← Notes on hidapi, PawnIO, etc.
-HARDWARE.md
+    RyujinLCDController.h
+src/
+  main.cpp                 CLI
+  DeviceManager.cpp
+  Config.cpp
+  SystemStats.cpp
+  ScreenRenderer.cpp
+  controllers/
+  gui/main_gui.cpp         ImGui GUI (dark grey + lilac)
+tests/
 CMakeLists.txt
+HARDWARE.md
+PROTOCOLS.md
+RYUJIN_LCD.md
 ARCHITECTURE.md
-LICENSE                ← GPL-2.0
 ```
 
-## How to Add a New Device
-1. Create a class that inherits from `RGBDevice` (see `include/RGBDevice.h`).
-2. Implement the protocol (usually adapted from OpenRGB's Controllers/ folder).
-3. Add detection logic inside `DeviceManager::DetectDevices()`.
-4. Register the device with `devices_.push_back(...)`.
+## Key Abstractions
 
-## Hardware Access Notes
-- **USB devices** (Commander Core XT): Use hidapi.
-- **SMBus/I2C devices** (Gigabyte motherboard, G.Skill RAM): Requires PawnIO + administrator rights on Windows.
-- Always close manufacturer RGB software before testing.
+### RGBDevice
+All hardware implements this. Currently:
+- `GetName()` / `GetType()`
+- `SetColor(r, g, b)`
+- `SetMode(mode)`
 
-## License
-This project is licensed under **GPL-2.0**.
-Controller code adapted from OpenRGB inherits the same license.
+Future: zones, LED counts, brightness, etc.
+
+### DeviceManager
+- Detects / registers devices
+- Applies colors
+- Saves / loads default colors (`defaults.cfg`)
+
+### SystemStats + ScreenRenderer
+- Stats provider (stub now, real later)
+- Renders a 320x240 stats frame for the Ryujin II
+- GUI can preview the frame
+
+### Config
+Simple text-based profile storage. Can be replaced with JSON later.
+
+## Hardware Access
+- **USB** (Commander Core XT, Ryujin): hidapi
+- **SMBus** (Gigabyte, G.Skill): PawnIO + Administrator on Windows
+- Always close vendor software before testing
+
+## Adding a Real Controller
+1. Create a class inheriting `RGBDevice` in `src/controllers/`
+2. Implement the protocol (adapted from OpenRGB where possible)
+3. Register it in `DeviceManager::DetectDevices()`
+4. Add tests
 
 ## Current Status
-Skeleton with CLI, GUI, tests, and placeholder controllers for the known hardware.
-Real protocol implementations still needed.
+- CLI + GUI skeleton working
+- Placeholder devices registered
+- Default color save/load
+- Ryujin screen renderer + GUI preview (stub stats)
+- Tests for color, config, and device detection
+- Real protocol implementations still pending device IDs / testing
+
+## Next Logical Steps
+- Real system stats source
+- USB frame upload for Ryujin II once protocol is known
+- Extract specific OpenRGB controllers for Gigabyte / ENE / Commander Core XT
+- Named profiles
+- Simple effects (static, breathing, etc.)
