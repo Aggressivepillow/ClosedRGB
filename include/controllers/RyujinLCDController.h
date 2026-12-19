@@ -1,10 +1,12 @@
 #pragma once
 
 #include "RGBDevice.h"
-#include <string>
+#include "SystemStats.h"
+#include "ScreenRenderer.h"
+#include <memory>
+#include <vector>
+#include <cstdint>
 
-// Placeholder for ASUS ROG Ryujin II LCD screen.
-// Real implementation will handle frame upload / display commands.
 class RyujinLCDController : public RGBDevice {
 public:
     RyujinLCDController();
@@ -15,6 +17,12 @@ public:
     void SetColor(uint8_t r, uint8_t g, uint8_t b) override;
     void SetMode(const std::string& mode) override;
 
-    // Future: push a rendered frame or stats layout
     void UpdateScreen();
+    const std::vector<uint8_t>& GetLastFrame() const { return lastFrame_; }
+
+    void SetStatsProvider(std::shared_ptr<SystemStatsProvider> provider);
+
+private:
+    std::shared_ptr<SystemStatsProvider> statsProvider_;
+    std::vector<uint8_t> lastFrame_;
 };
