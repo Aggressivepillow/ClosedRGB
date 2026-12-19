@@ -72,6 +72,8 @@ int main(int, char**) {
 
     DeviceManager manager;
     manager.DetectDevices();
+    manager.LoadDefaults();
+    manager.ApplyDefaults();
 
     float globalColor[3] = {0.72f, 0.55f, 0.85f};
     int selected = -1;
@@ -95,9 +97,18 @@ int main(int, char**) {
             manager.DetectDevices();
             selected = -1;
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Save Defaults")) {
+            manager.SaveDefaults();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Load Defaults")) {
+            if (manager.LoadDefaults()) {
+                manager.ApplyDefaults();
+            }
+        }
         ImGui::Separator();
 
-        // Global color
         ImGui::Text("All Devices");
         if (ImGui::ColorEdit3("##global", globalColor)) {
             manager.SetAllColor(
