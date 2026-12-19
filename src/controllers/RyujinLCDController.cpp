@@ -1,33 +1,36 @@
 #include "controllers/RyujinLCDController.h"
 #include "Logger.h"
 
-RyujinLCDController::RyujinLCDController(int instanceId)
-    : instanceId_(instanceId) {
+RyujinLCDController::RyujinLCDController() {
     statsProvider_ = std::make_shared<StubSystemStatsProvider>();
-    LOG_INFO("Ryujin II LCD controller created (instance " << instanceId_ << ")");
-}
-
-std::string RyujinLCDController::GetName() const {
-    if (instanceId_ == 0) return "ASUS Ryujin II LCD";
-    return "ASUS Ryujin II LCD #" + std::to_string(instanceId_ + 1);
+    LOG_INFO("Ryujin II LCD controller created");
 }
 
 void RyujinLCDController::SetColor(uint8_t r, uint8_t g, uint8_t b) {
-    LOG_INFO("Ryujin LCD #" << (instanceId_ + 1) << " SetColor (ignored for display)");
+    LOG_INFO("Ryujin LCD SetColor (ignored for display)");
 }
 
 void RyujinLCDController::SetMode(const std::string& mode) {
-    LOG_INFO("Ryujin LCD #" << (instanceId_ + 1) << " SetMode '" << mode << "'");
+    LOG_INFO("Ryujin LCD SetMode '" << mode << "'");
 }
 
 void RyujinLCDController::SetStatsProvider(std::shared_ptr<SystemStatsProvider> provider) {
     statsProvider_ = provider;
 }
 
+void RyujinLCDController::SetLayout(ScreenLayout layout) {
+    currentLayout_ = layout;
+    LOG_INFO("Ryujin layout set to " << ScreenLayoutManager::GetName(layout));
+}
+
+void RyujinLCDController::SetCustomText(const std::string& text) {
+    customText_ = text;
+}
+
 void RyujinLCDController::UpdateScreen() {
     if (!statsProvider_) return;
     auto stats = statsProvider_->GetStats();
-    lastFrame_ = ScreenRenderer::RenderStats(stats);
-    LOG_INFO("Ryujin LCD #" << (instanceId_ + 1) << " frame updated (" << lastFrame_.size() << " bytes)");
+    lastFrame_ = ScreenLayoutManager::Render(currentLayout_, stats, customText_);
+    LOG_INFO("Ryujin LCD frame updated (" << lastFrame_.size() << " bytes)");
     // TODO: push lastFrame_ to the actual device once protocol is known
 }
