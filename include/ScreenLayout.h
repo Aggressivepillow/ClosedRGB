@@ -4,6 +4,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <set>
 
 enum class ScreenLayout {
     Stats,
@@ -11,13 +12,31 @@ enum class ScreenLayout {
     Minimal,
     Bars,
     Waveform,
-    CustomText
+    CustomText,
+    CustomMix
+};
+
+enum class Metric {
+    CpuTemp,
+    CpuUsage,
+    CpuClock,
+    GpuTemp,
+    GpuUsage,
+    GpuClock,
+    RamUsage,
+    RamTemp,
+    RamClock,
+    LiquidTemp,
+    PumpRpm,
+    Fps
 };
 
 class ScreenLayoutManager {
 public:
     static std::vector<ScreenLayout> GetAvailable();
     static std::string GetName(ScreenLayout layout);
+    static std::string GetMetricName(Metric m);
     static std::vector<uint8_t> Render(ScreenLayout layout, const SystemStats& stats,
-                                       const std::string& customText = "");
+                                       const std::string& customText = "",
+                                       const std::set<Metric>& selected = {});
 };
