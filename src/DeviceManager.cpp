@@ -64,7 +64,9 @@ void DeviceManager::ListDevices() const {
             std::cout << "  default=" << defaultColors_[i].ToHex();
         }
         if (i < currentEffects_.size()) {
-            std::cout << "  effect=" << currentEffects_[i].name;
+            std::cout << "  effect=" << currentEffects_[i].name
+                      << " bright=" << currentEffects_[i].brightness
+                      << (currentEffects_[i].reverse ? " rev" : "");
         }
         std::cout << "\n";
     }
@@ -137,6 +139,32 @@ Effect DeviceManager::GetEffect(int deviceIndex) const {
         return EffectManager::GetDefault();
     }
     return currentEffects_[deviceIndex];
+}
+
+void DeviceManager::SetBrightness(int deviceIndex, float brightness) {
+    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
+    currentEffects_[deviceIndex].brightness = std::max(0.0f, std::min(1.0f, brightness));
+    effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
+}
+
+void DeviceManager::SetAllBrightness(float brightness) {
+    for (size_t i = 0; i < currentEffects_.size(); ++i) {
+        currentEffects_[i].brightness = std::max(0.0f, std::min(1.0f, brightness));
+        effectEngines_[i]->SetEffect(currentEffects_[i]);
+    }
+}
+
+void DeviceManager::SetReverse(int deviceIndex, bool reverse) {
+    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
+    currentEffects_[deviceIndex].reverse = reverse;
+    effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
+}
+
+void DeviceManager::SetAllReverse(bool reverse) {
+    for (size_t i = 0; i < currentEffects_.size(); ++i) {
+        currentEffects_[i].reverse = reverse;
+        effectEngines_[i]->SetEffect(currentEffects_[i]);
+    }
 }
 
 bool DeviceManager::SaveProfile(const std::string& path, const std::string& name) const {
