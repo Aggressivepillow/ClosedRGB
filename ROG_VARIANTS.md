@@ -2,6 +2,7 @@
 
 Select **ROG Grid** in the Layout dropdown, then choose a variant:
 
+## Standard
 | Variant     | Logo   | Background     | Notes                  |
 |-------------|--------|----------------|------------------------|
 | Classic     | ROG    | Dark blue-black| Matches your photo     |
@@ -10,12 +11,19 @@ Select **ROG Grid** in the Layout dropdown, then choose a variant:
 | Dark Grid   | GRID   | Near-black     | Stronger grid lines    |
 | Soft        | SOFT   | Soft purple    | Gentler colors         |
 
+## Cyberpunk
+| Variant     | Logo   | Background     | Accent Colors          |
+|-------------|--------|----------------|------------------------|
+| Cyberpunk   | CYBER  | Deep magenta   | Cyan + hot pink grid   |
+| Night City  | NIGHT  | Near-black red | Magenta + cyan         |
+| Glitch      | GLITCH | Dark purple    | Red + cyan             |
+
 ## Customization
-- Change the logo text in the GUI (when ROG Grid is selected).
-- Background color is set by the variant; you can override it later if needed.
+- Change the logo text in the GUI.
+- Background and accents are driven by the variant.
 
 ## How to use
 1. Set Layout to **ROG Grid**.
-2. Pick a variant from the new dropdown.
-3. Optionally type a custom logo (leave blank to hide it).
-4. The preview updates automatically.
+2. Pick a variant (including the new Cyberpunk ones).
+3. Optionally type a custom logo.
+4. Preview updates automatically.
