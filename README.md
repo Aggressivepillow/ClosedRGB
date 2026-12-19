@@ -10,8 +10,11 @@ Based on the reverse-engineered protocols from [OpenRGB](https://gitlab.com/Calc
 - Low memory and CPU footprint
 - Personal use / integration into other tools (e.g. Kyrpt)
 
+## Architecture
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design notes, project layout, and instructions on how to add new devices. This file is intended to help any AI or developer continue the project.
+
 ## Current Status
-Placeholder project structure. Controllers for specific hardware will be added once devices are identified.
+Placeholder project structure with clear interfaces. Controllers for specific hardware will be added once devices are identified.
 
 ## Build (Windows)
 ```bash
