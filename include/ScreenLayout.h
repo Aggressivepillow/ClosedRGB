@@ -16,7 +16,8 @@ enum class ScreenLayout {
     CustomText,
     CustomMix,
     Gauges,
-    Dials
+    Dials,
+    ROGGrid
 };
 
 enum class Metric {
