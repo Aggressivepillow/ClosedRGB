@@ -1,36 +1,26 @@
-# OpenRGB Drivers & PawnIO
+# OpenRGB Drivers & Device IDs
 
 ## PawnIO
+Windows kernel driver that gives OpenRGB access to SMBus/I2C. Required for motherboard and RAM control.
 
-**PawnIO** is a Windows kernel driver that gives user-mode applications (like OpenRGB) safe access to low-level hardware buses, especially **SMBus / I2C**.
-
-- Required on Windows to control motherboard RGB and many RAM modules.
 - Download: https://pawnio.eu
-- Install it, then run OpenRGB **as Administrator**.
-- On Linux this is handled by the `i2c-dev` kernel module instead.
+- Run OpenRGB as Administrator after installing.
 
-Without PawnIO (or admin + the old inpoutx64 method), OpenRGB cannot talk to SMBus devices.
+## Detected Devices (from screenshots)
 
-## Your Hardware in OpenRGB
+| Device | Protocol | Identifier | Notes |
+|--------|----------|------------|-------|
+| ENE DRAM (x2) | SMBus | PIIX4 address `0x70`, `0x72` | G.Skill Royal, version AUDA0-E6K5-0101 |
+| MSI RX 6700 XT | AMD ADL | I2C address `0x68` | GPU lighting |
+| Corsair Commander Core XT | USB HID | `VID_1B1C` `PID_0C2A` | v1.4.62 |
+| X870E AORUS PRO X3D ICE | USB HID | `VID_048D` `PID_5711` | IT5711-GIGABYTE, serial 0x5711C000 |
 
-| Device | OpenRGB Controller | Protocol | Notes |
-|--------|--------------------|----------|-------|
-| Gigabyte motherboard | RGB Fusion / ENE SMBus | SMBus | Needs PawnIO on Windows |
-| G.Skill Trident Z Royal DDR5 | Shows as **ASUS Aura DRAM** | SMBus | Normal — uses the same ENE chip |
-| Corsair Commander Core XT | CorsairCommanderCoreController | USB HID (`1B1C:0C2A`) | Works in recent OpenRGB builds |
-| ASUS Ryujin II LCD | No standard LCD driver | USB | Lighting may appear under Aura; custom screen needs a USB capture |
+## Not Detected
+- RX 9070 XT — no entry in OpenRGB. May need a newer pipeline build.
 
-## How OpenRGB Drivers Are Organized
-
-On the OpenRGB GitLab (`Controllers/` folder):
-
-- **Controller** — protocol implementation (HID, SMBus, etc.)
-- **Detector** — scans for the device
-- **RGBController** — common interface used by the rest of the app
-
-## Next Steps for ClosedRGB
-
-1. Install PawnIO and run OpenRGB as admin.
-2. Note the exact device names and VID/PID OpenRGB detects.
-3. For the Ryujin II LCD, capture USB traffic while Armoury Crate updates the screen.
-4. Use those IDs and captures to implement the real controllers in ClosedRGB.
+## Next Implementation Targets
+1. Corsair Commander Core XT (`1B1C:0C2A`) — USB HID, most straightforward.
+2. Gigabyte motherboard (`048D:5711`) — USB HID (IT5711).
+3. ENE DRAM — SMBus addresses 0x70 / 0x72 (needs PawnIO-style access).
+4. MSI 6700 XT — AMD ADL path.
+5. Ryujin II LCD — still needs a USB capture for the screen protocol.
