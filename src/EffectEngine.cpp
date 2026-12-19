@@ -18,6 +18,48 @@ static float Clamp01(float v) {
     return std::max(0.0f, std::min(1.0f, v));
 }
 
+static void RGBtoHSV(uint8_t r, uint8_t g, uint8_t b, float& h, float& s, float& v) {
+    float rf = r / 255.0f, gf = g / 255.0f, bf = b / 255.0f;
+    float maxc = std::max({rf, gf, bf});
+    float minc = std::min({rf, gf, bf});
+    v = maxc;
+    float d = maxc - minc;
+    s = (maxc == 0.0f) ? 0.0f : d / maxc;
+    if (d == 0.0f) h = 0.0f;
+    else if (maxc == rf) h = std::fmod((gf - bf) / d, 6.0f);
+    else if (maxc == gf) h = (bf - rf) / d + 2.0f;
+    else h = (rf - gf) / d + 4.0f;
+    h /= 6.0f;
+    if (h < 0) h += 1.0f;
+}
+
+static Color HSVtoRGB(float h, float s, float v) {
+    float c = v * s;
+    float x = c * (1.0f - std::abs(std::fmod(h * 6.0f, 2.0f) - 1.0f));
+    float m = v - c;
+    float r, g, b;
+    if (h < 1.0f/6) { r = c; g = x; b = 0; }
+    else if (h < 2.0f/6) { r = x; g = c; b = 0; }
+    else if (h < 3.0f/6) { r = 0; g = c; b = x; }
+    else if (h < 4.0f/6) { r = 0; g = x; b = c; }
+    else if (h < 5.0f/6) { r = x; g = 0; b = c; }
+    else { r = c; g = 0; b = x; }
+    return Color(
+        static_cast<uint8_t>((r + m) * 255),
+        static_cast<uint8_t>((g + m) * 255),
+        static_cast<uint8_t>((b + m) * 255)
+    );
+}
+
+static Color ApplyHSV(Color c, float hueShift, float saturation) {
+    float h, s, v;
+    RGBtoHSV(c.r, c.g, c.b, h, s, v);
+    h = std::fmod(h + hueShift, 1.0f);
+    if (h < 0) h += 1.0f;
+    s *= saturation;
+    return HSVtoRGB(h, s, v);
+}
+
 static Color ApplyBrightness(Color c, float brightness) {
     return Color(
         static_cast<uint8_t>(c.r * brightness),
@@ -122,5 +164,6 @@ Color EffectEngine::Update() {
             break;
     }
 
+    result = ApplyHSV(result, current_.hue, current_.saturation);
     return ApplyBrightness(result, current_.brightness);
 }
