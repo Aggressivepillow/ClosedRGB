@@ -20,16 +20,57 @@ static void FillRect(std::vector<uint8_t>& frame, int x, int y, int w, int h,
             SetPixel(frame, xx, yy, r, g, b);
 }
 
-static void DrawTextScaled(std::vector<uint8_t>& frame, int x, int y,
-                           const std::string& text, uint8_t r, uint8_t g, uint8_t b,
-                           float scale) {
-    int charW = static_cast<int>(4 * scale);
-    int charH = static_cast<int>(7 * scale);
-    int spacing = static_cast<int>(6 * scale);
+static void DrawChar(std::vector<uint8_t>& frame, int x, int y, char c,
+                     uint8_t r, uint8_t g, uint8_t b, FontStyle font, float scale) {
+    int w = static_cast<int>(4 * scale);
+    int h = static_cast<int>(7 * scale);
+
+    switch (font) {
+        case FontStyle::Thin:
+            w = static_cast<int>(2 * scale);
+            h = static_cast<int>(8 * scale);
+            break;
+        case FontStyle::Bold:
+            w = static_cast<int>(6 * scale);
+            h = static_cast<int>(8 * scale);
+            break;
+        case FontStyle::Pixel:
+            w = static_cast<int>(5 * scale);
+            h = static_cast<int>(5 * scale);
+            break;
+        case FontStyle::Wide:
+            w = static_cast<int>(7 * scale);
+            h = static_cast<int>(6 * scale);
+            break;
+        case FontStyle::Tall:
+            w = static_cast<int>(3 * scale);
+            h = static_cast<int>(10 * scale);
+            break;
+        case FontStyle::Block:
+        default:
+            break;
+    }
+
+    if (c == ' ') return;
+    FillRect(frame, x, y, w, h, r, g, b);
+}
+
+static void DrawText(std::vector<uint8_t>& frame, int x, int y,
+                     const std::string& text, uint8_t r, uint8_t g, uint8_t b,
+                     const ScreenStyle& style) {
+    int spacing = static_cast<int>(6 * style.fontScale);
+    switch (style.font) {
+        case FontStyle::Thin: spacing = static_cast<int>(4 * style.fontScale); break;
+        case FontStyle::Bold: spacing = static_cast<int>(8 * style.fontScale); break;
+        case FontStyle::Pixel: spacing = static_cast<int>(6 * style.fontScale); break;
+        case FontStyle::Wide: spacing = static_cast<int>(9 * style.fontScale); break;
+        case FontStyle::Tall: spacing = static_cast<int>(5 * style.fontScale); break;
+        default: break;
+    }
+
     int cx = x;
     for (char c : text) {
-        if (c == ' ') { cx += spacing; continue; }
-        FillRect(frame, cx, y, charW, charH, r, g, b);
+        DrawChar(frame, cx, y, c, r, g, b, style.font, style.fontScale);
         cx += spacing;
     }
 }
@@ -46,6 +87,17 @@ std::vector<ScreenLayout> ScreenLayoutManager::GetAvailable() {
     };
 }
 
+std::vector<FontStyle> ScreenLayoutManager::GetFonts() {
+    return {
+        FontStyle::Block,
+        FontStyle::Thin,
+        FontStyle::Bold,
+        FontStyle::Pixel,
+        FontStyle::Wide,
+        FontStyle::Tall
+    };
+}
+
 std::string ScreenLayoutManager::GetName(ScreenLayout layout) {
     switch (layout) {
         case ScreenLayout::Stats: return "Stats";
@@ -57,6 +109,18 @@ std::string ScreenLayoutManager::GetName(ScreenLayout layout) {
         case ScreenLayout::CustomMix: return "Custom Mix";
     }
     return "Unknown";
+}
+
+std::string ScreenLayoutManager::GetFontName(FontStyle font) {
+    switch (font) {
+        case FontStyle::Block: return "Block";
+        case FontStyle::Thin: return "Thin";
+        case FontStyle::Bold: return "Bold";
+        case FontStyle::Pixel: return "Pixel";
+        case FontStyle::Wide: return "Wide";
+        case FontStyle::Tall: return "Tall";
+    }
+    return "Block";
 }
 
 std::string ScreenLayoutManager::GetMetricName(Metric m) {
@@ -104,19 +168,19 @@ static std::vector<uint8_t> RenderCustomMix(const SystemStats& stats, const std:
     float scale = style.fontScale;
     int headerH = static_cast<int>(24 * scale);
     FillRect(frame, 0, 0, ScreenRenderer::Width, headerH, 114, 140, 217);
-    DrawTextScaled(frame, 12, static_cast<int>(6 * scale), "Custom", 20, 20, 24, scale);
+    DrawText(frame, 12, static_cast<int>(6 * scale), "Custom", 20, 20, 24, style);
 
     int y = headerH + static_cast<int>(12 * scale);
     int lineH = static_cast<int>(28 * scale);
     for (Metric m : selected) {
         if (y > ScreenRenderer::Height - lineH) break;
-        DrawTextScaled(frame, 16, y, ScreenLayoutManager::GetMetricName(m), 160, 160, 170, scale);
-        DrawTextScaled(frame, static_cast<int>(140 * scale), y, FormatMetric(m, stats), 220, 220, 230, scale);
+        DrawText(frame, 16, y, ScreenLayoutManager::GetMetricName(m), 160, 160, 170, style);
+        DrawText(frame, static_cast<int>(140 * scale), y, FormatMetric(m, stats), 220, 220, 230, style);
         y += lineH;
     }
 
     if (selected.empty()) {
-        DrawTextScaled(frame, 40, 100, "Select metrics", 140, 140, 150, scale);
+        DrawText(frame, 40, 100, "Select metrics", 140, 140, 150, style);
     }
 
     return frame;
@@ -128,26 +192,26 @@ static std::vector<uint8_t> RenderStats(const SystemStats& stats, const ScreenSt
     float scale = style.fontScale;
     int headerH = static_cast<int>(28 * scale);
     FillRect(frame, 0, 0, ScreenRenderer::Width, headerH, 114, 140, 217);
-    DrawTextScaled(frame, 12, static_cast<int>(10 * scale), "Stats", 20, 20, 24, scale);
+    DrawText(frame, 12, static_cast<int>(10 * scale), "Stats", 20, 20, 24, style);
 
     int y = headerH + static_cast<int>(20 * scale);
     int lineH = static_cast<int>(32 * scale);
-    DrawTextScaled(frame, 16, y, "CPU", 180, 180, 190, scale);
-    DrawTextScaled(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, scale);
-    DrawTextScaled(frame, static_cast<int>(130 * scale), y, std::to_string(static_cast<int>(stats.cpuClockMHz)) + "MHz", 180, 180, 190, scale);
+    DrawText(frame, 16, y, "CPU", 180, 180, 190, style);
+    DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, style);
+    DrawText(frame, static_cast<int>(130 * scale), y, std::to_string(static_cast<int>(stats.cpuClockMHz)) + "MHz", 180, 180, 190, style);
 
     y += lineH;
-    DrawTextScaled(frame, 16, y, "GPU", 180, 180, 190, scale);
-    DrawTextScaled(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 255, 255, 255, scale);
-    DrawTextScaled(frame, static_cast<int>(130 * scale), y, std::to_string(static_cast<int>(stats.gpuClockMHz)) + "MHz", 180, 180, 190, scale);
+    DrawText(frame, 16, y, "GPU", 180, 180, 190, style);
+    DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 255, 255, 255, style);
+    DrawText(frame, static_cast<int>(130 * scale), y, std::to_string(static_cast<int>(stats.gpuClockMHz)) + "MHz", 180, 180, 190, style);
 
     y += lineH;
-    DrawTextScaled(frame, 16, y, "RAM", 180, 180, 190, scale);
-    DrawTextScaled(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.ramUsagePercent)) + "%", 255, 255, 255, scale);
+    DrawText(frame, 16, y, "RAM", 180, 180, 190, style);
+    DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.ramUsagePercent)) + "%", 255, 255, 255, style);
 
     y += lineH;
-    DrawTextScaled(frame, 16, y, "FPS", 180, 180, 190, scale);
-    DrawTextScaled(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.fps)), 255, 255, 255, scale);
+    DrawText(frame, 16, y, "FPS", 180, 180, 190, style);
+    DrawText(frame, static_cast<int>(70 * scale), y, std::to_string(static_cast<int>(stats.fps)), 255, 255, 255, style);
 
     return frame;
 }
@@ -163,14 +227,16 @@ static std::vector<uint8_t> RenderClock(const SystemStats& stats, const ScreenSt
 
     std::ostringstream timeStr;
     timeStr << std::put_time(&tm, "%H:%M");
-    DrawTextScaled(frame, 90, static_cast<int>(70 * scale), timeStr.str(), 220, 220, 230, scale * 1.4f);
+    ScreenStyle big = style;
+    big.fontScale *= 1.4f;
+    DrawText(frame, 90, static_cast<int>(70 * scale), timeStr.str(), 220, 220, 230, big);
 
-    DrawTextScaled(frame, 16, static_cast<int>(140 * scale), "CPU", 160, 160, 170, scale);
-    DrawTextScaled(frame, static_cast<int>(70 * scale), static_cast<int>(140 * scale),
-                   std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 200, 200, 210, scale);
-    DrawTextScaled(frame, 16, static_cast<int>(170 * scale), "FPS", 160, 160, 170, scale);
-    DrawTextScaled(frame, static_cast<int>(70 * scale), static_cast<int>(170 * scale),
-                   std::to_string(static_cast<int>(stats.fps)), 200, 200, 210, scale);
+    DrawText(frame, 16, static_cast<int>(140 * scale), "CPU", 160, 160, 170, style);
+    DrawText(frame, static_cast<int>(70 * scale), static_cast<int>(140 * scale),
+             std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 200, 200, 210, style);
+    DrawText(frame, 16, static_cast<int>(170 * scale), "FPS", 160, 160, 170, style);
+    DrawText(frame, static_cast<int>(70 * scale), static_cast<int>(170 * scale),
+             std::to_string(static_cast<int>(stats.fps)), 200, 200, 210, style);
 
     return frame;
 }
@@ -179,12 +245,12 @@ static std::vector<uint8_t> RenderMinimal(const SystemStats& stats, const Screen
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 8, 8, 10);
     float scale = style.fontScale;
-    DrawTextScaled(frame, 30, static_cast<int>(80 * scale),
-                   std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 180, 180, 190, scale);
-    DrawTextScaled(frame, 150, static_cast<int>(80 * scale),
-                   std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 180, 180, 190, scale);
-    DrawTextScaled(frame, 90, static_cast<int>(120 * scale),
-                   std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, scale);
+    DrawText(frame, 30, static_cast<int>(80 * scale),
+             std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 180, 180, 190, style);
+    DrawText(frame, 150, static_cast<int>(80 * scale),
+             std::to_string(static_cast<int>(stats.gpuTempC)) + "C", 180, 180, 190, style);
+    DrawText(frame, 90, static_cast<int>(120 * scale),
+             std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, style);
     return frame;
 }
 
@@ -194,10 +260,10 @@ static std::vector<uint8_t> RenderBars(const SystemStats& stats, const ScreenSty
     float scale = style.fontScale;
 
     auto drawBar = [&](int y, float percent, const std::string& label) {
-        DrawTextScaled(frame, 16, y, label, 160, 160, 170, scale);
+        DrawText(frame, 16, y, label, 160, 160, 170, style);
         int barW = static_cast<int>(180 * (percent / 100.0f));
         FillRect(frame, static_cast<int>(80 * scale), y, barW, static_cast<int>(12 * scale), 114, 140, 217);
-        DrawTextScaled(frame, 270, y, std::to_string(static_cast<int>(percent)) + "%", 180, 180, 190, scale);
+        DrawText(frame, 270, y, std::to_string(static_cast<int>(percent)) + "%", 180, 180, 190, style);
     };
 
     int base = static_cast<int>(40 * scale);
@@ -214,9 +280,8 @@ static std::vector<uint8_t> RenderBars(const SystemStats& stats, const ScreenSty
 static std::vector<uint8_t> RenderWaveform(const SystemStats& stats, const ScreenStyle& style) {
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 10, 10, 14);
-    float scale = style.fontScale;
-    DrawTextScaled(frame, 16, 20, "Usage", 160, 160, 170, scale);
-    DrawTextScaled(frame, 16, 200, std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, scale);
+    DrawText(frame, 16, 20, "Usage", 160, 160, 170, style);
+    DrawText(frame, 16, 200, std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, style);
     return frame;
 }
 
@@ -225,12 +290,12 @@ static std::vector<uint8_t> RenderCustomText(const SystemStats& stats, const std
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 14, 14, 18);
     float scale = style.fontScale;
-    DrawTextScaled(frame, 20, static_cast<int>(90 * scale),
-                   text.empty() ? "ClosedRGB" : text, 200, 200, 210, scale);
-    DrawTextScaled(frame, 20, static_cast<int>(130 * scale),
-                   std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 140, 140, 150, scale);
-    DrawTextScaled(frame, 20, static_cast<int>(160 * scale),
-                   std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, scale);
+    DrawText(frame, 20, static_cast<int>(90 * scale),
+             text.empty() ? "ClosedRGB" : text, 200, 200, 210, style);
+    DrawText(frame, 20, static_cast<int>(130 * scale),
+             std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 140, 140, 150, style);
+    DrawText(frame, 20, static_cast<int>(160 * scale),
+             std::to_string(static_cast<int>(stats.fps)) + "fps", 140, 140, 150, style);
     return frame;
 }
 
