@@ -3,10 +3,14 @@
 #include "imgui_impl_opengl3.h"
 #include <GLFW/glfw3.h>
 #include <stdio.h>
+#include <vector>
+#include <cstdint>
 
 #include "DeviceManager.h"
 #include "Color.h"
 #include "Logger.h"
+#include "controllers/RyujinLCDController.h"
+#include "ScreenRenderer.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -47,6 +51,20 @@ static void ApplyTheme() {
     style.GrabRounding   = 4.0f;
 }
 
+// Simple texture helper for the screen preview
+static GLuint screenTexture = 0;
+static void UpdateScreenTexture(const std::vector<uint8_t>& rgb) {
+    if (screenTexture == 0) {
+        glGenTextures(1, &screenTexture);
+        glBindTexture(GL_TEXTURE_2D, screenTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
+    glBindTexture(GL_TEXTURE_2D, screenTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, ScreenRenderer::Width, ScreenRenderer::Height,
+                 0, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+}
+
 int main(int, char**) {
     glfwSetErrorCallback(glfw_error_callback);
     if (!glfwInit()) return 1;
@@ -55,7 +73,7 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(1000, 650, "ClosedRGB", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1100, 700, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -77,6 +95,8 @@ int main(int, char**) {
 
     float globalColor[3] = {0.72f, 0.55f, 0.85f};
     int selected = -1;
+    bool autoUpdateScreen = true;
+    double lastScreenUpdate = 0.0;
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -109,6 +129,8 @@ int main(int, char**) {
         }
         ImGui::Separator();
 
+        // Left side: devices
+        ImGui::BeginChild("devices", ImVec2(420, 0), true);
         ImGui::Text("All Devices");
         if (ImGui::ColorEdit3("##global", globalColor)) {
             manager.SetAllColor(
@@ -145,6 +167,43 @@ int main(int, char**) {
                     static_cast<uint8_t>(deviceColor[2] * 255));
             }
         }
+        ImGui::EndChild();
+
+        ImGui::SameLine();
+
+        // Right side: Ryujin screen preview
+        ImGui::BeginChild("preview", ImVec2(0, 0), true);
+        ImGui::Text("Ryujin II Screen Preview");
+        ImGui::Checkbox("Auto update", &autoUpdateScreen);
+        ImGui::SameLine();
+        if (ImGui::Button("Update Now")) {
+            for (const auto& d : devices) {
+                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                    lcd->UpdateScreen();
+                    UpdateScreenTexture(lcd->GetLastFrame());
+                }
+            }
+        }
+
+        // Auto-update every ~1 second
+        double now = glfwGetTime();
+        if (autoUpdateScreen && (now - lastScreenUpdate) > 1.0) {
+            for (const auto& d : devices) {
+                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                    lcd->UpdateScreen();
+                    UpdateScreenTexture(lcd->GetLastFrame());
+                }
+            }
+            lastScreenUpdate = now;
+        }
+
+        if (screenTexture != 0) {
+            ImGui::Image((ImTextureID)(intptr_t)screenTexture,
+                         ImVec2(ScreenRenderer::Width * 1.5f, ScreenRenderer::Height * 1.5f));
+        } else {
+            ImGui::TextDisabled("No frame yet");
+        }
+        ImGui::EndChild();
 
         ImGui::End();
 
@@ -158,6 +217,8 @@ int main(int, char**) {
 
         glfwSwapBuffers(window);
     }
+
+    if (screenTexture) glDeleteTextures(1, &screenTexture);
 
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
