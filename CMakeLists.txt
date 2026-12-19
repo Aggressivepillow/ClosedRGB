@@ -16,10 +16,26 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-# Future dependencies (uncomment as needed)
-# find_package(hidapi REQUIRED)
-# target_link_libraries(${PROJECT_NAME} PRIVATE hidapi::hidapi)
+#-----------------------------------------------------------#
+# hidapi (optional, for USB RGB devices)
+#-----------------------------------------------------------#
+# On Windows: install via vcpkg (vcpkg install hidapi) or download from
+# https://github.com/libusb/hidapi
+# On Linux:   sudo apt install libhidapi-dev
+find_package(hidapi QUIET)
+if(hidapi_FOUND)
+    target_link_libraries(${PROJECT_NAME} PRIVATE hidapi::hidapi)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_HIDAPI)
+    message(STATUS "hidapi found — USB device support enabled")
+else()
+    message(STATUS "hidapi not found — USB device support disabled (optional)")
+endif()
 
-# Windows-specific notes:
-# - SMBus access typically requires admin rights and a library like PawnIO
-# - USB devices use hidapi
+#-----------------------------------------------------------#
+# Windows SMBus notes
+#-----------------------------------------------------------#
+# RGB RAM and many motherboard controllers require SMBus/I2C access.
+# On Windows this typically means:
+#   - Running as Administrator
+#   - Using PawnIO (see dependencies/README.md)
+# Linux uses the i2c-dev kernel module.
