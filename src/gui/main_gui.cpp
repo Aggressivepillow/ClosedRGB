@@ -98,7 +98,6 @@ int main(int, char**) {
     manager.LoadDefaults();
     manager.ApplyDefaults();
 
-    // Load last profile on startup if present
     std::string lastProfile = Config::GetLastProfile();
     if (!lastProfile.empty()) {
         manager.LoadAndApplyProfile(lastProfile + ".profile");
@@ -123,6 +122,11 @@ int main(int, char**) {
     auto layouts = ScreenLayoutManager::GetAvailable();
     int currentLayout = 0;
     char customText[64] = "ClosedRGB";
+
+    auto fonts = ScreenLayoutManager::GetFonts();
+    int currentFont = 0;
+    float fontScale = 1.0f;
+    ScreenStyle screenStyle;
 
     std::set<Metric> selectedMetrics = {
         Metric::CpuTemp, Metric::CpuClock,
@@ -213,7 +217,6 @@ int main(int, char**) {
             manager.SetAllSaturation(globalSaturation);
         }
         if (ImGui::SliderFloat("Speed", &globalSpeed, 0.1f, 5.0f)) {
-            // Speed is stored on the effect; re-apply current effect with new speed
             Effect e = effects[globalEffect];
             e.brightness = globalBrightness;
             e.hue = globalHue;
@@ -346,6 +349,32 @@ int main(int, char**) {
                 if (isSelected) ImGui::SetItemDefaultFocus();
             }
             ImGui::EndCombo();
+        }
+
+        if (ImGui::BeginCombo("Font", ScreenLayoutManager::GetFontName(fonts[currentFont]).c_str())) {
+            for (int i = 0; i < static_cast<int>(fonts.size()); ++i) {
+                bool isSelected = (currentFont == i);
+                if (ImGui::Selectable(ScreenLayoutManager::GetFontName(fonts[i]).c_str(), isSelected)) {
+                    currentFont = i;
+                    screenStyle.font = fonts[i];
+                    for (const auto& d : devices) {
+                        if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                            lcd->SetStyle(screenStyle);
+                        }
+                    }
+                }
+                if (isSelected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+
+        if (ImGui::SliderFloat("Font Scale", &fontScale, 0.5f, 2.0f)) {
+            screenStyle.fontScale = fontScale;
+            for (const auto& d : devices) {
+                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                    lcd->SetStyle(screenStyle);
+                }
+            }
         }
 
         if (layouts[currentLayout] == ScreenLayout::CustomText) {
