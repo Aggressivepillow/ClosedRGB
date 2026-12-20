@@ -31,8 +31,18 @@ std::vector<Sensor> Parse(const std::string& xml);
 // by system). Returns false if none fits.
 bool PickCpuTemp(const std::vector<Sensor>& sensors, float& c, std::string& from);
 bool PickGpuTemp(const std::vector<Sensor>& sensors, float& c, std::string& from);
+// CPU clock (SCPUCLK, MHz).
+bool PickCpuClock(const std::vector<Sensor>& sensors, float& mhz);
+// GPU utilisation (SGPU1UTI, SGPU2UTI, ...): the busiest GPU.
+bool PickGpuLoad(const std::vector<Sensor>& sensors, float& percent);
 
 }  // namespace Aida64
+
+// CPU busy percent from two cumulative (idle, total) tick samples.
+// Task Manager's "Speed": base MHz x "% Processor Performance" / 100.
+std::optional<float> CpuSpeedMHz(double baseMHz, double performancePercent);
+
+std::optional<float> CpuLoadPercent(uint64_t idle0, uint64_t total0, uint64_t idle1, uint64_t total1);
 
 namespace AmdTctl {
 // SMN 0x00059800 (THM_TCON_CUR_TMP). Same decoding as Linux k10temp.
@@ -47,6 +57,11 @@ struct HostReadings {
     std::string cpuFrom;  // e.g. "AIDA64 TCPUDIO", "PawnIO Tctl"
     std::optional<float> gpuC;
     std::string gpuFrom;
+    std::optional<float> cpuLoad;  // percent, since the previous Read()
+    std::optional<float> cpuMHz;   // current speed (AIDA64, else Windows' counters like Task Manager)
+    std::optional<float> gpuLoad;  // percent (AIDA64 only)
+    std::optional<float> ramUsed;  // percent
+    std::optional<float> ramUsedGB;
     std::string notes;  // why a fallback is unavailable (diagnostics)
 };
 

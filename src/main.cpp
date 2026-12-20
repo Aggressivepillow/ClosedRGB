@@ -3,6 +3,7 @@
 #include <csignal>
 #include <cctype>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -512,6 +513,43 @@ int RunLcdStreamTest() {
     return finish(sent >= 50 ? 0 : 1);
 }
 
+// Save the live screen as it would look now (24-bit BMP) without touching
+// the cooler.
+int RunLcdPreview(const std::string& path) {
+    auto sensors = HostSensors::Open();
+    sensors->Read();  // first sample for the CPU load
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    const HostReadings host = sensors->Read();
+    const std::time_t t = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    const Canvas c = StatsScreen(host, local);
+    const int w = Canvas::W, h = Canvas::H;
+    const uint32_t rowBytes = static_cast<uint32_t>(w) * 3;  // 960, already a multiple of 4
+    const uint32_t dataSize = rowBytes * h, fileSize = 54 + dataSize;
+    std::ofstream out(path, std::ios::binary);
+    auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) out.put(static_cast<char>((v >> (8 * i)) & 0xFF)); };
+    auto u16 = [&](uint16_t v) { out.put(static_cast<char>(v & 0xFF)); out.put(static_cast<char>(v >> 8)); };
+    out.put('B');
+    out.put('M');
+    u32(fileSize); u32(0); u32(54);
+    u32(40); u32(static_cast<uint32_t>(w)); u32(static_cast<uint32_t>(h)); u16(1); u16(24); u32(0); u32(dataSize);
+    u32(2835); u32(2835); u32(0); u32(0);
+    const auto bgr = c.Bgr();
+    for (int y = h - 1; y >= 0; --y)  // bottom-up rows
+        out.write(reinterpret_cast<const char*>(bgr.data()) + static_cast<size_t>(y) * rowBytes, rowBytes);
+    if (!out) {
+        std::cerr << "Could not write " << path << "\n";
+        return 1;
+    }
+    std::cout << "Saved " << path << "\n";
+    return 0;
+}
+
 // Only one background instance at a time (Windows: named mutex). Returns
 // false if another one is already running.
 bool ClaimSingleInstance() {
@@ -638,12 +676,19 @@ int main(int argc, char** argv) {
             ramTest = true;
         } else if (arg == "--lcd-test") {
             lcdTest = true;
+        } else if (arg == "--lcd-preview") {
+            if (i + 1 >= argc) {
+                std::cerr << "--lcd-preview needs a .bmp file name\n";
+                return 2;
+            }
+            return RunLcdPreview(argv[++i]);
         } else if (arg == "--lcd-stream-test") {
             lcdStreamTest = true;
         } else if (arg == "--lcd-mode") {
             const std::string mode = i + 1 < argc ? Lower(argv[i + 1]) : "";
-            if (mode != "text" && mode != "off") {
-                std::cerr << "--lcd-mode needs text or off\n";
+            RyujinLCDController::ScreenMode parsed;
+            if (!RyujinLCDController::ParseScreenMode(mode, parsed)) {
+                std::cerr << "--lcd-mode needs stream, text or off\n";
                 return 2;
             }
             std::ofstream out(Config::PathFor("ryujin-lcd.txt"));
@@ -652,7 +697,10 @@ int main(int argc, char** argv) {
                 std::cerr << "Could not save the Ryujin screen setting\n";
                 return 1;
             }
-            std::cout << "Ryujin screen: " << (mode == "text" ? "ClosedRGB text page" : "left to other programs")
+            std::cout << "Ryujin screen: "
+                      << (mode == "stream" ? "ClosedRGB live screen"
+                          : mode == "text" ? "ClosedRGB text page"
+                                           : "left to other programs")
                       << " (takes effect when ClosedRGB restarts)\n";
             return 0;
         } else if (arg == "--help" || arg == "-h") {
@@ -681,8 +729,10 @@ int main(int argc, char** argv) {
                       << "             LCD (built-in text mode) for ~12 s; never touches pump or fan speed\n"
                       << "  --lcd-stream-test  send a test picture to the Ryujin screen for ~15 s (live\n"
                       << "             picture mode; needs AIDA64's ROG AIO LCD output off); stores nothing\n"
-                      << "  --lcd-mode text|off  let ClosedRGB show its text page on the Ryujin at\n"
-                      << "             startup, or leave the screen to other programs (default: off)\n"
+                      << "  --lcd-preview file.bmp  save the live screen as it looks now (no cooler needed)\n"
+                      << "  --lcd-mode stream|text|off  at startup, show ClosedRGB's live screen (CPU\n"
+                      << "             temperature, speed and usage) or its text page on the Ryujin, or leave\n"
+                      << "             the screen to other programs such as AIDA64 (default: off)\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();
             return 0;

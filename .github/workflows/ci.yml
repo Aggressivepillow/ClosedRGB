@@ -68,6 +68,7 @@ jobs:
           rc=0; "$cli" --ram-test || rc=$?; [ $rc -eq 1 ]
           rc=0; "$cli" --lcd-test || rc=$?; [ $rc -eq 3 ]  # no Ryujin on CI
           rc=0; "$cli" --lcd-stream-test || rc=$?; [ $rc -eq 3 ]
+          "$cli" --lcd-preview "$RUNNER_TEMP/screen.bmp" && test -s "$RUNNER_TEMP/screen.bmp"
           rc=0; timeout -k 2 -s INT 3 "$cli" --background || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 124 ] || [ $rc -eq 137 ]
           printf 'list\neffect Color Cycle\neffect 9 x\ncolor 300 1 1\nhex zzz\nprofile save ../x\nprofile save CI Test\nprofile load CI Test\nstatus\nquit\n' | "$cli"
 

@@ -5,6 +5,8 @@
 #include "ScreenLayout.h"
 #include "controllers/HidTransport.h"
 #include "controllers/RyujinIIProtocol.h"
+#include "controllers/RyujinStream.h"
+#include "controllers/UsbBulk.h"
 #include "sensors/HostSensors.h"
 
 #include <chrono>
@@ -20,12 +22,16 @@
 
 // ASUS ROG Ryujin II / Ryujin III family LCD (owner's: Ryujin III WB 0B05:1B51).
 //
-// Hardware: the screen's built-in hardware-monitor (text) mode. Off unless
-// the settings file ryujin-lcd.txt says "text" (another program, e.g.
-// AIDA64, may own the screen). Then, while HardwareOutput::Enabled(), a
-// background thread sends CPU / GPU temperature (HostSensors) and the
-// cooler's own readings every 2 s as 3 (III) or 4 (II) text lines; the
-// firmware draws them in its dark theme. Only the commands RyujinII::
+// Hardware, chosen by the settings file ryujin-lcd.txt (default "off", so
+// another program such as AIDA64 can own the screen):
+//  - "stream": ClosedRGB's own picture (StatsScreen) sent twice a second
+//    over the screen's WinUSB interface; on exit the screen goes back to the
+//    ROG animation. Waits (retrying every 5 s) while another program holds
+//    the interface.
+//  - "text": the screen's built-in hardware-monitor text mode: CPU / GPU
+//    temperature (HostSensors) and the cooler's own readings every 2 s as 3
+//    (III) or 4 (II) lines.
+// Only while HardwareOutput::Enabled(). Only the commands RyujinII::
 // AllowedFrame() permits are sent: never pump/fan duty, display power,
 // media/flash or firmware commands. Pump and fans stay with Armoury Crate.
 //
@@ -67,10 +73,16 @@ public:
     static std::vector<RyujinII::Line> BuildLines(RyujinII::Gen gen, const RyujinII::Cooler& cooler, bool haveCooler,
                                                   const HostReadings& host);
 
-    // Text mode on/off (default: the settings file; on in the test constructor).
-    void SetTextOutput(bool on);
-    static bool TextOutputConfigured();  // ryujin-lcd.txt first line == "text"
+    enum class ScreenMode { Off, Text, Stream };
+    // Default: the settings file; Text in the test constructor.
+    void SetScreenMode(ScreenMode mode);
+    void SetTextOutput(bool on) { SetScreenMode(on ? ScreenMode::Text : ScreenMode::Off); }
+    static ScreenMode ConfiguredScreenMode();  // ryujin-lcd.txt: off / text / stream
+    static bool ParseScreenMode(const std::string& text, ScreenMode& out);
     void SetHostSensors(std::shared_ptr<HostSensors> sensors);
+    using BulkFactory = std::function<std::unique_ptr<BulkOut>(std::string& error)>;
+    void SetBulkFactory(BulkFactory factory);
+    static constexpr std::chrono::milliseconds kStreamInterval{500};
 
     static constexpr std::chrono::milliseconds kUpdate{2000};
     static constexpr std::chrono::milliseconds kReopen{5000};
@@ -100,6 +112,8 @@ private:
     bool RequestLocked(uint8_t cmd, std::vector<uint8_t>& reply);
     void PublishLocked();
     void ThreadMain();
+    void TickStreamLocked();
+    void StopStreamLocked();
 
     TransportFactory factory_;
     bool simulated_ = true;
@@ -109,8 +123,13 @@ private:
     mutable std::mutex ioMutex_;
     std::unique_ptr<HidTransport> transport_;
     bool textModeSet_ = false;
-    bool textOutput_ = true;
+    ScreenMode mode_ = ScreenMode::Text;
     std::shared_ptr<HostSensors> hostSensors_;
+    BulkFactory bulkFactory_;
+    std::unique_ptr<RyujinStream> stream_;
+    std::chrono::steady_clock::time_point lastStreamFrame_{};
+    std::chrono::steady_clock::time_point lastHostRead_{};
+    int streamFailures_ = 0;
     HwStatus hw_;  // working copy, under ioMutex_
     std::chrono::steady_clock::time_point lastUpdate_{};
     std::chrono::steady_clock::time_point lastOpenAttempt_{};

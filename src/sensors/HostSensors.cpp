@@ -104,7 +104,45 @@ bool PickGpuTemp(const std::vector<Sensor>& sensors, float& c, std::string& from
     return found;
 }
 
+bool PickCpuClock(const std::vector<Sensor>& sensors, float& mhz) {
+    for (const auto& s : sensors) {
+        float v = 0;
+        if (s.kind == "sys" && s.id == "SCPUCLK" && ToFloat(s.value, v) && v > 100 && v < 10000) {
+            mhz = v;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PickGpuLoad(const std::vector<Sensor>& sensors, float& percent) {
+    bool found = false;
+    for (const auto& s : sensors) {
+        if (s.kind != "sys" || s.id.rfind("SGPU", 0) != 0 || s.id.size() < 8 ||
+            s.id.compare(s.id.size() - 3, 3, "UTI") != 0)
+            continue;
+        float v = 0;
+        if (!ToFloat(s.value, v) || v < 0 || v > 100) continue;
+        if (!found || v > percent) percent = v;
+        found = true;
+    }
+    return found;
+}
+
 }  // namespace Aida64
+
+std::optional<float> CpuSpeedMHz(double baseMHz, double performancePercent) {
+    if (!(baseMHz > 100 && baseMHz < 10000) || !(performancePercent > 0 && performancePercent < 400)) return std::nullopt;
+    return static_cast<float>(baseMHz * performancePercent / 100.0);
+}
+
+std::optional<float> CpuLoadPercent(uint64_t idle0, uint64_t total0, uint64_t idle1, uint64_t total1) {
+    if (total1 <= total0 || idle1 < idle0) return std::nullopt;
+    const double dt = static_cast<double>(total1 - total0);
+    const double di = static_cast<double>(idle1 - idle0);
+    if (di > dt) return std::nullopt;
+    return static_cast<float>(100.0 * (1.0 - di / dt));
+}
 
 namespace AmdTctl {
 
@@ -124,6 +162,7 @@ float Decode(uint32_t raw) {
 #ifdef _WIN32
 
 #include <windows.h>
+#include <pdh.h>
 
 #include <filesystem>
 #include <fstream>
@@ -314,6 +353,38 @@ bool ReadGpuKmt(float& hottest, std::string& note) {
     return found;
 }
 
+// CPU speed the way Task Manager shows it (performance counters).
+class PdhCpuSpeed {
+public:
+    PdhCpuSpeed() {
+        if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS) {
+            query_ = nullptr;
+            return;
+        }
+        ok_ = PdhAddEnglishCounterW(query_, L"\\Processor Information(_Total)\\% Processor Performance", 0, &perf_) ==
+                  ERROR_SUCCESS &&
+              PdhAddEnglishCounterW(query_, L"\\Processor Information(_Total)\\Processor Frequency", 0, &freq_) ==
+                  ERROR_SUCCESS;
+        if (ok_) PdhCollectQueryData(query_);  // first sample; rates need two
+    }
+    ~PdhCpuSpeed() {
+        if (query_) PdhCloseQuery(query_);
+    }
+    std::optional<float> Read() {
+        if (!ok_ || PdhCollectQueryData(query_) != ERROR_SUCCESS) return std::nullopt;
+        PDH_FMT_COUNTERVALUE p{}, f{};
+        if (PdhGetFormattedCounterValue(perf_, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, nullptr, &p) != ERROR_SUCCESS ||
+            PdhGetFormattedCounterValue(freq_, PDH_FMT_DOUBLE, nullptr, &f) != ERROR_SUCCESS)
+            return std::nullopt;
+        return CpuSpeedMHz(f.doubleValue, p.doubleValue);
+    }
+
+private:
+    PDH_HQUERY query_ = nullptr;
+    PDH_HCOUNTER perf_ = nullptr, freq_ = nullptr;
+    bool ok_ = false;
+};
+
 class WindowsHostSensors : public HostSensors {
 public:
     HostReadings Read() override {
@@ -325,6 +396,8 @@ public:
             float c = 0;
             if (Aida64::PickCpuTemp(r.aida, c, r.cpuFrom)) r.cpuC = c;
             if (Aida64::PickGpuTemp(r.aida, c, r.gpuFrom)) r.gpuC = c;
+            if (Aida64::PickGpuLoad(r.aida, c)) r.gpuLoad = c;
+            if (Aida64::PickCpuClock(r.aida, c)) r.cpuMHz = c;
         } else {
             r.notes += "AIDA64 shared memory off or AIDA64 not running. ";
         }
@@ -350,10 +423,29 @@ public:
                 r.gpuFrom = "Windows GPU sensor";
             }
         }
+        if (!r.cpuMHz) r.cpuMHz = speed_.Read();
+        FILETIME idle{}, kernel{}, user{};
+        if (GetSystemTimes(&idle, &kernel, &user)) {
+            auto u64 = [](const FILETIME& f) { return (uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+            const uint64_t i = u64(idle), t = u64(kernel) + u64(user);  // kernel time includes idle
+            if (haveTimes_) r.cpuLoad = CpuLoadPercent(idle_, total_, i, t);
+            idle_ = i;
+            total_ = t;
+            haveTimes_ = true;
+        }
+        MEMORYSTATUSEX mem{};
+        mem.dwLength = sizeof(mem);
+        if (GlobalMemoryStatusEx(&mem) && mem.ullTotalPhys > 0) {
+            r.ramUsed = static_cast<float>(mem.dwMemoryLoad);
+            r.ramUsedGB = static_cast<float>(static_cast<double>(mem.ullTotalPhys - mem.ullAvailPhys) / (1024.0 * 1024 * 1024));
+        }
         return r;
     }
 
 private:
+    PdhCpuSpeed speed_;
+    bool haveTimes_ = false;
+    uint64_t idle_ = 0, total_ = 0;
     bool tctlTried_ = false;
     std::string tctlError_;
     std::unique_ptr<PawnIOTctl> tctl_;
@@ -401,8 +493,49 @@ public:
                 r.gpuFrom = "hwmon " + name;
             }
         }
+        // CPU speed: the fastest core in /proc/cpuinfo.
+        std::ifstream info("/proc/cpuinfo");
+        std::string ln;
+        while (std::getline(info, ln)) {
+            if (ln.rfind("cpu MHz", 0) != 0) continue;
+            const size_t colon = ln.find(':');
+            float mhz = 0;
+            if (colon != std::string::npos && ToFloat(ln.substr(colon + 1), mhz) && (!r.cpuMHz || mhz > *r.cpuMHz))
+                r.cpuMHz = mhz;
+        }
+        // CPU load from /proc/stat, RAM from /proc/meminfo.
+        std::ifstream stat("/proc/stat");
+        std::string cpu;
+        uint64_t v[8] = {};
+        if (stat >> cpu && cpu == "cpu") {
+            for (auto& x : v) stat >> x;
+            const uint64_t idle = v[3] + v[4];
+            uint64_t total = 0;
+            for (auto x : v) total += x;
+            if (haveTimes_) r.cpuLoad = CpuLoadPercent(idle_, total_, idle, total);
+            idle_ = idle;
+            total_ = total;
+            haveTimes_ = true;
+        }
+        std::ifstream mem("/proc/meminfo");
+        std::string key;
+        uint64_t kb = 0, totalKb = 0, availKb = 0;
+        std::string unit;
+        while (mem >> key >> kb) {
+            std::getline(mem, unit);
+            if (key == "MemTotal:") totalKb = kb;
+            else if (key == "MemAvailable:") availKb = kb;
+        }
+        if (totalKb > 0 && availKb <= totalKb) {
+            r.ramUsed = static_cast<float>(100.0 * (totalKb - availKb) / totalKb);
+            r.ramUsedGB = static_cast<float>((totalKb - availKb) / (1024.0 * 1024.0));
+        }
         return r;
     }
+
+private:
+    bool haveTimes_ = false;
+    uint64_t idle_ = 0, total_ = 0;
 };
 
 }  // namespace
