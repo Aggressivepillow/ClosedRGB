@@ -25,6 +25,10 @@ constexpr size_t kPacketSize = 385;
 constexpr int kFanPorts = 6;
 constexpr int kLedsPerFanPort = 34;     // ports are forced to 34-LED (QL) mode
 constexpr int kMaxExternalLeds = 204;
+// LEDs declared on the separate "RGB LED" port, where Hydro X parts (such
+// as an XD5 pump/res) are chained. More than are fitted is harmless: data
+// for missing LEDs is ignored. 0 would switch the port off.
+constexpr int kDefaultExternalLeds = 64;
 
 // HID interface that carries the protocol.
 constexpr uint16_t kUsagePage = 0xFF42;
@@ -35,6 +39,7 @@ constexpr int kInterface = 0;
 constexpr uint8_t kEndpointFanMode[2]     = {0x1E, 0x00};
 constexpr uint8_t kDataTypeFanMode[2]     = {0x0D, 0x00};
 constexpr uint8_t kEndpointLedAmount[2]   = {0x1D, 0x00};
+constexpr uint8_t kEndpointLedCount[2]    = {0x20, 0x00};  // LEDs detected per RGB port (read)
 constexpr uint8_t kDataTypeLedAmount[2]   = {0x0C, 0x00};
 constexpr uint8_t kEndpointRgb[2]         = {0x22, 0x00};
 constexpr uint8_t kDataTypeRgb[2]         = {0x12, 0x00};
@@ -88,6 +93,9 @@ bool ExtractReadPayload(const std::vector<uint8_t>& response, const uint8_t data
                         std::vector<uint8_t>& payload);
 
 // Firmware "v1.4.62" from a get-firmware response (empty if malformed).
+// LED counts per RGB port from the full response to a read of
+// kEndpointLedCount (as OpenRGB GetLedCounts). Empty if malformed.
+std::vector<int> ParseLedCounts(const std::vector<uint8_t>& response);
 std::string ParseFirmware(const std::vector<uint8_t>& response);
 
 // Fan speeds in RPM, one per port, from a 0x17 payload.

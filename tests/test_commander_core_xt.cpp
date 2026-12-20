@@ -298,8 +298,12 @@ TEST(CorsairCommanderCoreXTDevice, LiveSendsColorAndTurningOffRestoresHardwareMo
         auto st = c.GetStatus();
         EXPECT_TRUE(st.live) << st.lastError;
         EXPECT_TRUE(st.fansAtMax);
-        ASSERT_EQ(dev->writes[0x2200].size(), 612u);
-        EXPECT_EQ(dev->writes[0x2200][0], 200);
+        // RGB LED port (where the pump is chained) on, with 64 LEDs, plus
+        // 6 fan ports x 34 LEDs.
+        EXPECT_EQ(dev->writes[0x1E00].size() > 2 ? dev->writes[0x1E00][1] : 0, 0x01);
+        EXPECT_EQ(dev->writes[0x1D00].size() > 1 ? dev->writes[0x1D00][1] : 0, 64);
+        EXPECT_EQ(dev->writes[0x2200].size(), (64u + 204u) * 3u);
+        EXPECT_EQ(dev->writes[0x2200].empty() ? 0 : dev->writes[0x2200][0], 200);
 
         HardwareOutput::SetEnabled(false);
         c.Tick();
@@ -320,4 +324,15 @@ TEST(SelfTest, DryRunPasses) {
     EXPECT_EQ(RunSelfTest(false, out), 0) << out.str();
     EXPECT_NE(out.str().find("RESULT: PASS"), std::string::npos);
     EXPECT_FALSE(HardwareOutput::Enabled());
+}
+
+TEST(CommanderCoreXTProtocol, ParsesLedCounts) {
+    // [00][cmd][?][type0][type1][count][..][..] then 4 bytes per port, LE16 at +0.
+    std::vector<uint8_t> r(CC::kPacketSize, 0);
+    r[5] = 3;
+    r[8] = 22;            // port 0
+    r[12] = 0x22;         // port 1: 34
+    r[16] = 0x2C; r[17] = 0x01;  // port 2: 300
+    EXPECT_EQ(CC::ParseLedCounts(r), (std::vector<int>{22, 34, 300}));
+    EXPECT_TRUE(CC::ParseLedCounts({0, 1, 2}).empty());
 }
