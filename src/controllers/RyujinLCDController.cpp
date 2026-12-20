@@ -375,7 +375,8 @@ void RyujinLCDController::TickStreamLocked() {
 #else
     localtime_r(&t, &local);
 #endif
-    if (stream_->SendFrame(StatsScreen(hw_.host, local).Bgr())) {
+    streamFrame_ = (streamFrame_ + 1) % 1000000;  // keeps frame * 9 far from overflow
+    if (stream_->SendFrame(StatsScreen(hw_.host, local, streamFrame_).Bgr())) {
         streamFailures_ = 0;
         hw_.live = true;
         ++hw_.updates;

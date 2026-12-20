@@ -701,7 +701,7 @@ int main(int, char**) {
                 ImGui::Spacing();
 
                 static double lastLivePreview = -10.0;
-                if (glfwGetTime() - lastLivePreview > 1.0) {
+                if (glfwGetTime() - lastLivePreview > 0.5) {  // same rate as the cooler
                     lastLivePreview = glfwGetTime();
                     const HostReadings host = hostSensors->Read();
                     const std::time_t t = std::time(nullptr);
@@ -711,7 +711,9 @@ int main(int, char**) {
 #else
                     localtime_r(&t, &local);
 #endif
-                    UpdateScreenTexture(StatsScreen(host, local).Rgb());
+                    static int previewFrame = 0;
+                    previewFrame = (previewFrame + 1) % 1000000;
+                    UpdateScreenTexture(StatsScreen(host, local, previewFrame).Rgb());
                 }
                 if (screenTexture != 0) {
                     // Fit the 320x240 preview to the panel, up to 1.5x the UI size.

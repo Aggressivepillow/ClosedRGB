@@ -2,6 +2,7 @@
 #include "Logger.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 
@@ -88,6 +89,60 @@ void Canvas::Text(int x, int y, const std::string& text, int scale, uint8_t r, u
     }
 }
 
+void Canvas::Blend(int x, int y, int w, int h, uint32_t rgb, int alpha) {
+    alpha = std::clamp(alpha, 0, 255);
+    const int x0 = std::max(0, x), y0 = std::max(0, y);
+    const int x1 = std::min(W, x + w), y1 = std::min(H, y + h);
+    const int c[3] = {static_cast<int>((rgb >> 16) & 0xFF), static_cast<int>((rgb >> 8) & 0xFF),
+                      static_cast<int>(rgb & 0xFF)};
+    for (int yy = y0; yy < y1; ++yy) {
+        for (int xx = x0; xx < x1; ++xx) {
+            const size_t i = (static_cast<size_t>(yy) * W + xx) * 3;
+            for (int k = 0; k < 3; ++k) px_[i + k] = static_cast<uint8_t>((px_[i + k] * (255 - alpha) + c[k] * alpha) / 255);
+        }
+    }
+}
+
+void Canvas::DimRow(int y, int percent) {
+    if (y < 0 || y >= H) return;
+    percent = std::clamp(percent, 0, 100);
+    for (size_t i = static_cast<size_t>(y) * W * 3, e = i + static_cast<size_t>(W) * 3; i < e; ++i)
+        px_[i] = static_cast<uint8_t>(px_[i] * percent / 100);
+}
+
+void Canvas::ShiftRows(int y, int h, int dx) {
+    dx = ((dx % W) + W) % W;
+    if (dx == 0) return;
+    std::vector<uint8_t> row(static_cast<size_t>(W) * 3);
+    for (int yy = std::max(0, y); yy < std::min(H, y + h); ++yy) {
+        uint8_t* p = px_.data() + static_cast<size_t>(yy) * W * 3;
+        for (int x = 0; x < W; ++x)
+            for (int k = 0; k < 3; ++k) row[static_cast<size_t>((x + dx) % W) * 3 + k] = p[x * 3 + k];
+        std::copy(row.begin(), row.end(), p);
+    }
+}
+
+uint32_t Canvas::At(int x, int y) const {
+    if (x < 0 || y < 0 || x >= W || y >= H) return 0;
+    const size_t i = (static_cast<size_t>(y) * W + x) * 3;
+    return (static_cast<uint32_t>(px_[i]) << 16) | (static_cast<uint32_t>(px_[i + 1]) << 8) | px_[i + 2];
+}
+
+void Canvas::GlowText(int x, int y, const std::string& text, int scale, uint32_t colour, uint32_t glow) {
+    auto ch = [](uint32_t v, int s) { return static_cast<uint8_t>((v >> s) & 0xFF); };
+    // Outer halo (dim), inner halo, then the core.
+    const int r1 = std::max(1, scale / 2 + 1), r2 = std::max(1, scale / 3);
+    const uint32_t dim = ((((glow >> 16) & 0xFF) * 35 / 100) << 16) | ((((glow >> 8) & 0xFF) * 35 / 100) << 8) |
+                         ((glow & 0xFF) * 35 / 100);
+    for (int dy = -r1; dy <= r1; dy += r1)
+        for (int dx = -r1; dx <= r1; dx += r1)
+            if (dx || dy) Text(x + dx, y + dy, text, scale, ch(dim, 16), ch(dim, 8), ch(dim, 0));
+    for (int dy = -r2; dy <= r2; dy += r2)
+        for (int dx = -r2; dx <= r2; dx += r2)
+            if (dx || dy) Text(x + dx, y + dy, text, scale, ch(glow, 16), ch(glow, 8), ch(glow, 0));
+    Text(x, y, text, scale, ch(colour, 16), ch(colour, 8), ch(colour, 0));
+}
+
 std::vector<uint8_t> Canvas::Bgr() const {
     std::vector<uint8_t> out(px_.size());
     for (size_t i = 0; i + 2 < px_.size(); i += 3) {
@@ -128,15 +183,6 @@ Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame)
 
 namespace {
 
-void Bar(Canvas& c, int x, int y, int w, int h, std::optional<float> pct, uint32_t rgb) {
-    c.Fill(x, y, w, h, 255, 255, 255);
-    c.Fill(x + 1, y + 1, w - 2, h - 2, 25, 25, 30);
-    if (!pct) return;
-    const float p = std::clamp(*pct, 0.0f, 100.0f);
-    c.Fill(x + 1, y + 1, static_cast<int>((w - 2) * p / 100.0f), h - 2, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF,
-           rgb & 0xFF);
-}
-
 std::string Num(std::optional<float> v, const char* fmt, const char* none = "--") {
     if (!v) return none;
     char buf[24];
@@ -146,19 +192,105 @@ std::string Num(std::optional<float> v, const char* fmt, const char* none = "--"
 
 }  // namespace
 
-Canvas StatsScreen(const HostReadings& host, const std::tm& /*now*/) {
-    // Owner's first screen (2026-12-20): CPU temperature, clock speed and usage.
-    Canvas c;
-    c.Fill(0, 0, Canvas::W, Canvas::H, 0, 0, 0);  // black (owner, 2026-12-20)
-    auto centered = [&](int y, const std::string& t, int scale, uint8_t r = 255, uint8_t g = 255, uint8_t b = 255) {
-        c.Text((Canvas::W - Canvas::TextWidth(t, scale)) / 2, y, t, scale, r, g, b);
+Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
+    // Owner's screen (2026-12-20): CPU temperature, clock speed and usage,
+    // restyled as a neon HUD ("more cyberpunk/flashy").
+    constexpr uint32_t kCyan = 0x00F0FF, kPink = 0xFF2BD6, kPurple = 0x8000FF, kWhite = 0xFFFFFF;
+    constexpr uint32_t kGrid = 0x160726, kDimCyan = 0x0A5060;
+    auto rgb = [](uint32_t v) { return std::array<uint8_t, 3>{static_cast<uint8_t>(v >> 16),
+                                                              static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v)}; };
+    auto fill = [&](Canvas& c, int x, int y, int w, int h, uint32_t v) {
+        const auto k = rgb(v);
+        c.Fill(x, y, w, h, k[0], k[1], k[2]);
     };
-    centered(10, "CPU", 3, 0x89, 0xCF, 0xF0);                 // baby blue
-    centered(42, Num(host.cpuC, "%.0f*"), 9);                  // temperature, 63 px high
-    centered(122, host.cpuMHz ? Num(*host.cpuMHz / 1000.0f, "%.2f GHZ") : std::string("-- GHZ"), 4,
-             0x40, 0xE0, 0xD0);                                // turquoise
-    Bar(c, 16, 168, Canvas::W - 32, 22, host.cpuLoad, 0x8000FF);
-    centered(202, "USAGE " + Num(host.cpuLoad, "%.0f%%"), 3);
+    auto text = [&](Canvas& c, int x, int y, const std::string& t, int scale, uint32_t v) {
+        const auto k = rgb(v);
+        c.Text(x, y, t, scale, k[0], k[1], k[2]);
+    };
+    const int W = Canvas::W, H = Canvas::H;
+
+    Canvas c;
+    fill(c, 0, 0, W, H, 0x05010A);  // black with a hint of violet
+    // Faint grid, denser towards the bottom like a floor.
+    for (int x = 0; x < W; x += 20) fill(c, x, 0, 1, H, kGrid);
+    for (int y = 0; y < H; y += 20) fill(c, 0, y, W, 1, kGrid);
+
+    // HUD corner brackets.
+    const int L = 18, T = 3;
+    for (int cx : {4, W - 4 - L})
+        for (int cy : {4, H - 4 - T}) fill(c, cx, cy, L, T, kCyan);
+    for (int cx : {4, W - 4 - T})
+        for (int cy : {4, H - 4 - L}) fill(c, cx, cy, T, L, kCyan);
+
+    // Header: CPU tag, clock with blinking colon, divider.
+    c.GlowText(16, 12, "CPU", 2, kWhite, kPink);
+    text(c, 16 + Canvas::TextWidth("CPU", 2) + 8, 19, "// CORE", 1, kDimCyan + 0x206060);
+    {
+        char hhmm[8];
+        std::snprintf(hhmm, sizeof(hhmm), (frame % 2 == 0) ? "%02d:%02d" : "%02d %02d", now.tm_hour, now.tm_min);
+        const std::string t = hhmm;
+        text(c, W - 16 - Canvas::TextWidth(t, 2), 12, t, 2, kCyan);
+    }
+    fill(c, 16, 32, W - 32, 1, kPink);
+    fill(c, 16, 31, 60, 3, kPink);
+    fill(c, W - 16 - 30, 31, 30, 3, kCyan);
+
+    // Temperature: big white digits with a pink/cyan split (chromatic
+    // aberration) and a colour bar that heats up with the temperature.
+    const std::string temp = Num(host.cpuC, "%.0f");
+    const int ts = 9, tw = Canvas::TextWidth(temp, ts), unitW = Canvas::TextWidth("*C", 3);
+    const int tx = (W - tw - 6 - unitW) / 2, ty = 44;
+    text(c, tx - 3, ty, temp, ts, kPink);
+    text(c, tx + 3, ty, temp, ts, kCyan);
+    text(c, tx, ty, temp, ts, kWhite);
+    c.GlowText(tx + tw + 6, ty, "*C", 3, kWhite, kPink);
+    if (frame % 11 == 5) c.ShiftRows(ty + 18, 9, 7);  // occasional glitch slice
+    {
+        const float t = host.cpuC ? *host.cpuC : 0.0f;
+        const uint32_t heat = !host.cpuC ? kDimCyan : t < 60 ? kCyan : t < 80 ? 0xFFD400 : 0xFF2A55;
+        fill(c, tx, ty + 7 * ts + 6, tw + 6 + unitW, 3, heat);
+    }
+
+    // Clock speed in neon cyan.
+    const std::string ghz = host.cpuMHz ? Num(*host.cpuMHz / 1000.0f, "%.2f") : std::string("--");
+    const int gs = 4, gw = Canvas::TextWidth(ghz + " GHZ", gs);
+    c.GlowText((W - gw) / 2, 128, ghz + " GHZ", gs, 0xB8FBFF, kCyan);
+
+    // Usage: segmented bar, cyan to pink to purple.
+    const int segs = 24, bx = 16, by = 174, bw = W - 32, bh = 18, gap = 2;
+    const int segW = (bw - (segs - 1) * gap) / segs;
+    const float load = host.cpuLoad ? std::clamp(*host.cpuLoad, 0.0f, 100.0f) : 0.0f;
+    const int lit = host.cpuLoad ? static_cast<int>(load / 100.0f * segs + 0.5f) : 0;
+    for (int i = 0; i < segs; ++i) {
+        const float f = static_cast<float>(i) / (segs - 1);
+        auto lerp = [](uint32_t a, uint32_t b, float t) {
+            auto ch = [&](int s) {
+                const int x = (a >> s) & 0xFF, y = (b >> s) & 0xFF;
+                return static_cast<uint32_t>(x + (y - x) * t) << s;
+            };
+            return ch(16) | ch(8) | ch(0);
+        };
+        const uint32_t on = f < 0.5f ? lerp(kCyan, kPink, f * 2) : lerp(kPink, kPurple, (f - 0.5f) * 2);
+        const int sx = bx + i * (segW + gap);
+        if (i < lit) {
+            fill(c, sx, by, segW, bh, on);
+            c.Blend(sx, by - 2, segW, 2, on, 90);  // glow above and below
+            c.Blend(sx, by + bh, segW, 2, on, 90);
+        } else {
+            fill(c, sx, by, segW, bh, 0x1A1024);
+        }
+    }
+    text(c, bx, by + bh + 10, "LOAD", 2, kPink);
+    text(c, bx + Canvas::TextWidth("LOAD ", 2), by + bh + 10, Num(host.cpuLoad, "%.0f%%"), 2, kWhite);
+    {
+        const std::string tag = (frame % 2 == 0) ? "SYS OK -" : "SYS OK  ";
+        text(c, W - 16 - Canvas::TextWidth(tag, 1), by + bh + 14, tag, 1, kCyan);
+    }
+
+    // CRT feel: a soft sweep band moving down the screen, then scanlines.
+    const int sweepY = (frame * 9) % (H + 40) - 20;
+    c.Blend(0, sweepY, W, 14, kCyan, 18);
+    for (int y = 1; y < H; y += 3) c.DimRow(y, 72);
     return c;
 }
 

@@ -519,6 +519,27 @@ TEST(RyujinStream, StatsScreenRendersWithAndWithoutReadings) {
     const auto empty = StatsScreen({}, now);
     EXPECT_EQ(full.Rgb().size(), R::kStreamFrameBytes);
     EXPECT_NE(full.Rgb(), empty.Rgb());
+    // Animated: the sweep band and blinking colon change between frames.
+    EXPECT_NE(StatsScreen(host, now, 0).Rgb(), StatsScreen(host, now, 1).Rgb());
+    EXPECT_EQ(StatsScreen(host, now, 3).Rgb(), StatsScreen(host, now, 3).Rgb());
+    // Large frame numbers are safe.
+    EXPECT_EQ(StatsScreen(host, now, 999999).Rgb().size(), R::kStreamFrameBytes);
+}
+
+TEST(RyujinStream, CanvasBlendShiftAndDim) {
+    Canvas c;
+    c.Fill(0, 0, 10, 1, 200, 100, 0);
+    c.ShiftRows(0, 1, 5);
+    EXPECT_EQ(c.At(0, 0), 0u);
+    EXPECT_EQ(c.At(5, 0), 0xC86400u);
+    EXPECT_EQ(c.At(14, 0), 0xC86400u);
+    c.DimRow(0, 50);
+    EXPECT_EQ(c.At(5, 0), 0x643200u);
+    c.Blend(0, 1, 1, 1, 0xFFFFFF, 255);
+    EXPECT_EQ(c.At(0, 1), 0xFFFFFFu);
+    c.Blend(-5, -5, 1000, 1000, 0x000000, 0);  // clipped, no change
+    EXPECT_EQ(c.At(0, 1), 0xFFFFFFu);
+    EXPECT_EQ(c.At(-1, 0), 0u);
 }
 
 TEST(HostSensors, CpuLoadAndGpuLoad) {
