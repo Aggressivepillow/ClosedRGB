@@ -35,6 +35,13 @@ sudo modprobe i2c-i801
 sudo modprobe i2c-piix4
 ```
 
+## PawnIO/SmbusPIIX4.bin
+PawnIO's signed AMD SMBus module, release 0.2.11 of https://github.com/namazso/PawnIO.Modules
+(LGPL-2.1-or-later), copied from OpenRGB's `dependencies/PawnIO/modules`.
+SHA-256 `91f9b4b1c39e3d399ce48477a89d8f6bd3e58a2241064a4daec3a1513dff56e5`. PawnIO only loads
+modules signed by its author. Copied next to `ClosedRGB_CLI.exe` at build time; PawnIOLib.dll
+comes from the PawnIO install (`Program Files\PawnIO`).
+
 ## License Note
 Any controller code adapted from OpenRGB is subject to the **GPL-2.0** license.
 See the root `LICENSE` file.
