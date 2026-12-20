@@ -1,4 +1,5 @@
 #include "FanControl.h"
+#include <algorithm>
 #include "Logger.h"
 
 void CorsairFanStub::SetSpeed(int percent) {

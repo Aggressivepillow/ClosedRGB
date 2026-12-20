@@ -1,11 +1,69 @@
 cmake_minimum_required(VERSION 3.16)
-project(ClosedRGB VERSION 0.1.0 LANGUAGES CXX)
+project(ClosedRGB VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(FetchContent)
 enable_testing()
+
+# Build third-party libraries (hidapi, glfw, gtest) statically so the
+# executables run without extra DLLs next to them.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries")
+
+option(BUILD_GUI "Build the ImGui GUI" ON)
+option(BUILD_TESTS "Build automated tests" ON)
+option(BUILD_TOOLS "Build hid_probe (needs hidapi)" ON)
+# On Windows hidapi is rarely installed, so fetch and build it by default.
+if(WIN32)
+    set(_fetch_hidapi_default ON)
+else()
+    set(_fetch_hidapi_default OFF)
+endif()
+option(FETCH_HIDAPI "Download and build hidapi if it is not installed" ${_fetch_hidapi_default})
+
+# Third-party sources are pinned to the commit behind each release tag, so a
+# moved tag cannot change what gets built.
+#   imgui v1.91.0, glfw 3.4, googletest v1.15.2, hidapi 0.14.0
+
+#-----------------------------------------------------------#
+# hidapi (optional): USB HID device detection
+#-----------------------------------------------------------#
+find_package(hidapi QUIET)
+if(NOT TARGET hidapi::hidapi)
+    # Linux distro packages (libhidapi-dev) ship pkg-config files, not CMake ones.
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(HIDAPI_PC QUIET IMPORTED_TARGET hidapi-hidraw)
+        if(NOT HIDAPI_PC_FOUND)
+            pkg_check_modules(HIDAPI_PC QUIET IMPORTED_TARGET hidapi)
+        endif()
+        if(HIDAPI_PC_FOUND)
+            add_library(hidapi::hidapi INTERFACE IMPORTED)
+            set_property(TARGET hidapi::hidapi PROPERTY INTERFACE_LINK_LIBRARIES PkgConfig::HIDAPI_PC)
+        endif()
+    endif()
+endif()
+if(NOT TARGET hidapi::hidapi AND FETCH_HIDAPI)
+    set(HIDAPI_BUILD_HIDTEST OFF CACHE BOOL "" FORCE)
+    set(HIDAPI_WITH_LIBUSB OFF CACHE BOOL "" FORCE)
+    set(HIDAPI_INSTALL_TARGETS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        hidapi
+        GIT_REPOSITORY https://github.com/libusb/hidapi.git
+        GIT_TAG d3013f0af3f4029d82872c1a9487ea461a56dee4 # hidapi-0.14.0
+    )
+    FetchContent_MakeAvailable(hidapi)
+endif()
+
+if(TARGET hidapi::hidapi)
+    set(CLOSEDRGB_HAVE_HIDAPI ON)
+    message(STATUS "hidapi available: USB device detection enabled")
+else()
+    set(CLOSEDRGB_HAVE_HIDAPI OFF)
+    message(STATUS "hidapi not found: USB devices will be simulated (optional)")
+endif()
 
 #-----------------------------------------------------------#
 # Core library (shared between CLI, GUI, and tests)
@@ -13,15 +71,25 @@ enable_testing()
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     src/*.cpp
 )
-# Exclude main.cpp and GUI from the library
-list(FILTER CORE_SOURCES EXCLUDE REGEX ".*main\\.cpp$")
+# main.cpp, the GUI and the ImGui theme are not part of the core library
+list(FILTER CORE_SOURCES EXCLUDE REGEX ".*/main\\.cpp$")
 list(FILTER CORE_SOURCES EXCLUDE REGEX ".*/gui/.*")
+list(FILTER CORE_SOURCES EXCLUDE REGEX ".*/Theme\\.cpp$")
 
 add_library(ClosedRGB_Core STATIC ${CORE_SOURCES})
 target_include_directories(ClosedRGB_Core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
+if(CLOSEDRGB_HAVE_HIDAPI)
+    target_link_libraries(ClosedRGB_Core PUBLIC hidapi::hidapi)
+    target_compile_definitions(ClosedRGB_Core PUBLIC HAVE_HIDAPI)
+endif()
+if(MSVC)
+    target_compile_options(ClosedRGB_Core PRIVATE /W4 /utf-8)
+    target_compile_definitions(ClosedRGB_Core PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    target_compile_options(ClosedRGB_Core PRIVATE -Wall -Wextra)
+endif()
 
 #-----------------------------------------------------------#
 # CLI executable
@@ -32,28 +100,32 @@ target_link_libraries(ClosedRGB_CLI PRIVATE ClosedRGB_Core)
 #-----------------------------------------------------------#
 # GUI executable (ImGui-based)
 #-----------------------------------------------------------#
-option(BUILD_GUI "Build the ImGui GUI" ON)
 if(BUILD_GUI)
-    include(FetchContent)
+    find_package(OpenGL REQUIRED)
+
     FetchContent_Declare(
         imgui
         GIT_REPOSITORY https://github.com/ocornut/imgui.git
-        GIT_TAG v1.91.0
+        GIT_TAG 8199457a7d9e453f8d3d9cadc14683fb54a858b5 # v1.91.0
     )
     FetchContent_MakeAvailable(imgui)
 
-    FetchContent_Declare(
-        glfw
-        GIT_REPOSITORY https://github.com/glfw/glfw.git
-        GIT_TAG 3.4
-    )
     set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    # X11 only on Linux: avoids needing the Wayland toolchain to build.
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG 7b6aead9fb88b3623e3b3725ebb42670cbe4c579 # 3.4
+    )
     FetchContent_MakeAvailable(glfw)
 
     add_executable(ClosedRGB_GUI
         src/gui/main_gui.cpp
+        src/Theme.cpp
         ${imgui_SOURCE_DIR}/imgui.cpp
         ${imgui_SOURCE_DIR}/imgui_draw.cpp
         ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -70,24 +142,37 @@ if(BUILD_GUI)
     target_link_libraries(ClosedRGB_GUI PRIVATE
         ClosedRGB_Core
         glfw
+        OpenGL::GL
     )
 
     if(WIN32)
-        target_link_libraries(ClosedRGB_GUI PRIVATE opengl32)
+        # Windows GUI app: no console window.
+        set_target_properties(ClosedRGB_GUI PROPERTIES WIN32_EXECUTABLE ON)
+        if(MSVC)
+            target_link_options(ClosedRGB_GUI PRIVATE /ENTRY:mainCRTStartup)
+        endif()
     endif()
+endif()
+
+#-----------------------------------------------------------#
+# Tools
+#-----------------------------------------------------------#
+if(BUILD_TOOLS AND CLOSEDRGB_HAVE_HIDAPI)
+    add_executable(hid_probe tools/hid_probe.cpp)
+    target_link_libraries(hid_probe PRIVATE hidapi::hidapi)
 endif()
 
 #-----------------------------------------------------------#
 # Tests
 #-----------------------------------------------------------#
-option(BUILD_TESTS "Build automated tests" ON)
 if(BUILD_TESTS)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(
         googletest
         GIT_REPOSITORY https://github.com/google/googletest.git
-        GIT_TAG v1.15.2
+        GIT_TAG b514bdc898e2951020cbdca1304b75f5950d1f59 # v1.15.2
     )
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
 
     add_executable(ClosedRGB_Tests
@@ -96,23 +181,17 @@ if(BUILD_TESTS)
         tests/test_config.cpp
         tests/test_effects.cpp
         tests/test_effectengine.cpp
+        tests/test_profile.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core
         GTest::gtest_main
     )
     include(GoogleTest)
-    gtest_discover_tests(ClosedRGB_Tests)
-endif()
-
-#-----------------------------------------------------------#
-# hidapi (optional)
-#-----------------------------------------------------------#
-find_package(hidapi QUIET)
-if(hidapi_FOUND)
-    target_link_libraries(ClosedRGB_Core PUBLIC hidapi::hidapi)
-    target_compile_definitions(ClosedRGB_Core PUBLIC HAVE_HIDAPI)
-    message(STATUS "hidapi found — USB device support enabled")
-else()
-    message(STATUS "hidapi not found — USB device support disabled (optional)")
+    # Run tests in the build folder with an isolated settings folder so they
+    # never touch real user settings.
+    gtest_discover_tests(ClosedRGB_Tests
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        PROPERTIES ENVIRONMENT "CLOSEDRGB_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_settings"
+    )
 endif()

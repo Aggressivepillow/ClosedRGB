@@ -1,26 +1,43 @@
 #include "controllers/CorsairCommanderCoreXT.h"
-#include "../Logger.h"
+#include "controllers/HidProbe.h"
+#include "Logger.h"
 
-CorsairCommanderCoreXT::CorsairCommanderCoreXT() {
-    LOG_INFO("Corsair Commander Core XT controller created");
-}
+CorsairCommanderCoreXT::CorsairCommanderCoreXT() = default;
 
 bool CorsairCommanderCoreXT::Detect() {
-    // TODO: Use hidapi to open VID 0x1B1C / PID 0x0C2A
-    // For now, mark as present so it appears in the device list.
-    connected_ = true;
-    LOG_INFO("Corsair Commander Core XT detected (stub) VID:1B1C PID:0C2A");
-    return connected_;
+    switch (ProbeHid(VID, PID)) {
+        case HidPresence::Found:
+            connected_ = true;
+            simulated_ = false;
+            LOG_INFO("Corsair Commander Core XT found (1B1C:0C2A). "
+                     "Protocol not implemented yet: no data is sent to it.");
+            return true;
+        case HidPresence::NotFound:
+            connected_ = false;
+            LOG_INFO("Corsair Commander Core XT not found");
+            return false;
+        case HidPresence::Unavailable:
+        default:
+            connected_ = true;
+            simulated_ = true;
+            LOG_WARN("Corsair Commander Core XT: built without hidapi, using a simulated device");
+            return true;
+    }
 }
 
 void CorsairCommanderCoreXT::SetColor(uint8_t r, uint8_t g, uint8_t b) {
     if (!connected_) return;
-    LOG_INFO("Commander Core XT set color " << (int)r << "," << (int)g << "," << (int)b);
-    // TODO: Send HID report
+    LOG_DEBUG("Commander Core XT set color " << (int)r << "," << (int)g << "," << (int)b);
+    // TODO: Send HID report (port from OpenRGB CorsairCommanderCoreController)
+}
+
+void CorsairCommanderCoreXT::SetMode(const std::string& mode) {
+    if (!connected_) return;
+    LOG_DEBUG("Commander Core XT set mode: " << mode);
 }
 
 void CorsairCommanderCoreXT::SetEffect(const Effect& effect) {
     if (!connected_) return;
-    LOG_INFO("Commander Core XT set effect: " << effect.name);
+    LOG_DEBUG("Commander Core XT set effect: " << effect.name);
     // TODO: Map effect to device protocol
 }

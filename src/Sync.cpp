@@ -1,4 +1,5 @@
 #include "Sync.h"
+#include <algorithm>
 #include "Logger.h"
 
 void SyncManager::AddGroup(const SyncGroup& group) {

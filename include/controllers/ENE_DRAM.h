@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../RGBDevice.h"
+#include "RGBDevice.h"
 #include <string>
 #include <cstdint>
 
@@ -19,9 +19,12 @@ public:
 
     bool Detect() override;
     void SetColor(uint8_t r, uint8_t g, uint8_t b) override;
+    void SetMode(const std::string& mode) override;
     void SetEffect(const Effect& effect) override;
+    bool IsSimulated() const override { return simulated_; }
 
 private:
     uint8_t address_;
     bool connected_ = false;
+    bool simulated_ = false;
 };
