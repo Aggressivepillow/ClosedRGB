@@ -208,6 +208,12 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
         c.Text(x, y, t, scale, k[0], k[1], k[2]);
     };
     const int W = Canvas::W, H = Canvas::H;
+    // Dark outline so readings stay crisp over the skull.
+    auto outline = [](Canvas& cv, int x, int y, const std::string& t, int scale, int r) {
+        for (int dy = -r; dy <= r; dy += r)
+            for (int dx = -r; dx <= r; dx += r)
+                if (dx || dy) cv.Text(x + dx, y + dy, t, scale, 8, 2, 14);
+    };
 
     Canvas c;
     fill(c, 0, 0, W, H, 0x05010A);  // black with a hint of violet
@@ -258,11 +264,11 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
                         return rr < 0 || rr >= kRows || cc < 0 || cc >= kCols || kSkull[rr][cc] != '#';
                     };
                     const bool edge = hole(r - 1, col) || hole(r + 1, col) || hole(r, col - 1) || hole(r, col + 1);
-                    c.Blend(x - 3, y, kCell, kCell, kCyan, 24);  // colour split
-                    c.Blend(x + 3, y, kCell, kCell, kPink, 26);
-                    c.Blend(x, y, kCell, kCell, kPink, edge ? 85 : 55);
+                    c.Blend(x - 3, y, kCell, kCell, kCyan, 40);  // colour split
+                    c.Blend(x + 3, y, kCell, kCell, kPink, 40);
+                    c.Blend(x, y, kCell, kCell, kPink, edge ? 150 : 95);
                 } else if (r >= 7 && r <= 11 && (col < 7 || col > 12) && col > 1 && col < 18 && frame % 7 == 3) {
-                    c.Blend(x, y, kCell, kCell, kPink, 70);  // eyes flicker
+                    c.Blend(x, y, kCell, kCell, kCyan, 110);  // eyes flicker
                 }
             }
         }
@@ -293,6 +299,8 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     const std::string temp = Num(host.cpuC, "%.0f");
     const int ts = 9, tw = Canvas::TextWidth(temp, ts), unitW = Canvas::TextWidth("*C", 3);
     const int tx = (W - tw - 6 - unitW) / 2, ty = 44;
+    outline(c, tx, ty, temp, ts, 5);
+    outline(c, tx + tw + 6, ty, "*C", 3, 3);
     text(c, tx - 3, ty, temp, ts, kPink);
     text(c, tx + 3, ty, temp, ts, kCyan);
     text(c, tx, ty, temp, ts, kWhite);
@@ -307,6 +315,7 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     // Clock speed in neon cyan.
     const std::string ghz = host.cpuMHz ? Num(*host.cpuMHz / 1000.0f, "%.2f") : std::string("--");
     const int gs = 4, gw = Canvas::TextWidth(ghz + " GHZ", gs);
+    outline(c, (W - gw) / 2, 128, ghz + " GHZ", gs, 3);
     c.GlowText((W - gw) / 2, 128, ghz + " GHZ", gs, 0xB8FBFF, kCyan);
 
     // Usage: segmented bar, cyan to pink to purple.
@@ -335,6 +344,7 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     }
     // Load label and percentage, large (owner: "make the load and % larger").
     const int ly = by + bh + 8;
+    outline(c, bx, ly, "LOAD " + Num(host.cpuLoad, "%.0f%%"), 3, 3);
     c.GlowText(bx, ly, "LOAD", 3, kPink, 0x5A0A4A);
     c.GlowText(bx + Canvas::TextWidth("LOAD ", 3), ly, Num(host.cpuLoad, "%.0f%%"), 3, kWhite, kPink);
     {
