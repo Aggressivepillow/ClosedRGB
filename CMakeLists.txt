@@ -204,6 +204,7 @@ if(BUILD_TESTS)
         tests/test_commander_core_xt.cpp
         tests/test_gigabyte_it5711.cpp
         tests/test_ram_scan.cpp
+        tests/test_ene_controller.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core

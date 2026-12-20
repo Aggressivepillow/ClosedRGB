@@ -5,9 +5,12 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <set>
 #include <sstream>
 #include <thread>
 
+#include "smbus/EneController.h"
 #include "smbus/RamScan.h"
 #include <string>
 #include <vector>
@@ -296,6 +299,75 @@ int RunRamScan() {
 
 void OnStopSignal(int) { g_stop = true; }
 
+// Live RAM lighting test. Writes only to ENE chips that pass the read-only
+// check, within the approved 0x70-0x73. 0: PASS, 3: no supported controller,
+// 1: bus unavailable or a write failed.
+int RunRamTest() {
+    std::signal(SIGINT, OnStopSignal);
+    std::ostringstream report;
+    auto finish = [&](int rc) {
+        report << (rc == 0 ? "RESULT: PASS\n" : "RESULT: FAIL\n");
+        std::cout << report.str();
+        const std::string path = Config::PathFor("ram-test.txt");
+        if (!path.empty()) {
+            std::ofstream out(path);
+            out << report.str();
+            std::cout << "Report: " << path << "\n";
+        }
+        return rc;
+    };
+
+    std::string error;
+    auto bus = OpenPawnIOPiix4Writable(0, error);
+    if (!bus) {
+        report << "Could not open the RAM SMBus: " << error << "\n";
+        return finish(1);
+    }
+    const auto entries = RamScan::Scan(*bus);
+    std::set<uint8_t> verified;
+    for (const auto& e : entries)
+        if (e.eneSignature) verified.insert(e.address);
+    EneBus ene(*bus, verified);
+
+    std::vector<std::unique_ptr<EneController>> sticks;
+    for (uint8_t a : verified) {
+        if (!ene.Allowed(a)) {
+            report << "  0x" << std::hex << int(a) << std::dec << ": outside the approved range, left alone\n";
+            continue;
+        }
+        auto c = std::make_unique<EneController>(ene, a);
+        const bool ok = c->Init();
+        report << "  0x" << std::hex << int(a) << std::dec << ": version '" << c->Version() << "', "
+               << c->LedCount() << " LEDs" << (ok ? "" : " - not used: " + c->Error()) << "\n";
+        if (ok) sticks.push_back(std::move(c));
+    }
+    if (sticks.empty()) {
+        report << "No supported RAM lighting controller; nothing was changed.\n";
+        return finish(3);
+    }
+
+    bool ok = true;
+    auto all = [&](const std::vector<Color>& colors, const char* what, int ms) {
+        for (auto& s : sticks) ok = s->SetColors(colors) && ok;
+        report << "  " << what << (ok ? "" : " (a write failed)") << "\n";
+        std::cout << "  " << what << std::endl;
+        for (int t = 0; t < ms && !g_stop; t += 50) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    };
+    for (auto& s : sticks) ok = s->SetDirect(true) && ok;
+    if (ok) {
+        all({Color(255, 0, 0)}, "red", 1500);
+        all({Color(0, 255, 0)}, "green", 1500);
+        all({Color(0, 0, 255)}, "blue", 1500);
+        all({Color(255, 255, 255)}, "white", 1500);
+        all({Color(128, 0, 255), Color(255, 255, 255), Color(137, 207, 240)},
+            "per-LED: purple, white, baby blue repeating", 6000);
+    }
+    // Hand the sticks back to their own effect (nothing is saved on them).
+    for (auto& s : sticks) ok = s->SetDirect(false) && ok;
+    report << "  returned to the sticks' own effect\n";
+    return finish(ok && !g_stop ? 0 : 1);
+}
+
 // Only one background instance at a time (Windows: named mutex). Returns
 // false if another one is already running.
 bool ClaimSingleInstance() {
@@ -352,6 +424,7 @@ int RunBackground() {
 int main(int argc, char** argv) {
     bool selfTest = false;
     bool ramScan = false;
+    bool ramTest = false;
 #ifdef CLOSEDRGB_BACKGROUND_EXE
     bool background = true;  // ClosedRGB_Background.exe: no console, always background
 #else
@@ -415,6 +488,8 @@ int main(int argc, char** argv) {
             selfTest = true;
         } else if (arg == "--ram-scan") {
             ramScan = true;
+        } else if (arg == "--ram-test") {
+            ramTest = true;
         } else if (arg == "--help" || arg == "-h") {
             std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--background]\n"
                       << "                     [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B[,...][:sec]\n"
@@ -434,6 +509,8 @@ int main(int argc, char** argv) {
                       << "  --selftest run automated checks and print a PASS/FAIL report\n"
                       << "  --ram-scan read-only search for the RAM lighting controllers (Windows,\n"
                       << "             PawnIO, run as Administrator); writes nothing to the bus\n"
+                      << "  --ram-test light the RAM sticks red, green, blue, white, then a per-LED\n"
+                      << "             pattern, then hand them back to their own effect (Administrator)\n"
                       << "             (with --live it also drives the Commander Core XT)\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();
@@ -483,6 +560,7 @@ int main(int argc, char** argv) {
     }
 
     if (ramScan) return RunRamScan();
+    if (ramTest) return RunRamTest();
 
     if (background && !selfTest) return RunBackground();
 

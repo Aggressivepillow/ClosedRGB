@@ -1,4 +1,4 @@
-// AMD PIIX4 SMBus through PawnIO (read-only).
+// AMD PIIX4 SMBus through PawnIO.
 // Usage of PawnIO's SmbusPIIX4 module follows OpenRGB's i2c_smbus_pawnio.cpp
 // (Stephen Horvath), SPDX-License-Identifier: GPL-2.0-or-later.
 
@@ -30,8 +30,11 @@ using FnClose = HRESULT(WINAPI*)(HANDLE);
 constexpr const char* kSmbusMutex = "Global\\Access_SMBUS.HTP.Method";
 
 constexpr ULONG64 kRead = 1;
-constexpr ULONG64 kProtoByte = 1;      // I2C_SMBUS_BYTE
-constexpr ULONG64 kProtoByteData = 2;  // I2C_SMBUS_BYTE_DATA
+constexpr ULONG64 kWrite = 0;
+constexpr ULONG64 kProtoByte = 1;       // I2C_SMBUS_BYTE
+constexpr ULONG64 kProtoByteData = 2;   // I2C_SMBUS_BYTE_DATA
+constexpr ULONG64 kProtoWordData = 3;   // I2C_SMBUS_WORD_DATA
+constexpr ULONG64 kProtoBlockData = 5;  // I2C_SMBUS_BLOCK_DATA
 
 std::filesystem::path ExeDir() {
     wchar_t buf[MAX_PATH];
@@ -58,7 +61,7 @@ private:
     bool ok_ = false;
 };
 
-class PawnIOSmbus : public SmbusBus {
+class PawnIOSmbus : public SmbusWriteBus {
 public:
     ~PawnIOSmbus() override {
         if (handle_) {
@@ -157,9 +160,27 @@ public:
 
     std::string Name() const override { return name_; }
 
-    int ReadByte(uint8_t address) override { return Xfer(address, 0, kProtoByte); }
+    int ReadByte(uint8_t address) override { return Xfer(address, kRead, 0, kProtoByte, nullptr, 0); }
     int ReadByteData(uint8_t address, uint8_t command) override {
-        return Xfer(address, command, kProtoByteData);
+        return Xfer(address, kRead, command, kProtoByteData, nullptr, 0);
+    }
+    int WriteWordData(uint8_t address, uint8_t command, uint16_t value) override {
+        ULONG64 data[1] = {value};
+        return Xfer(address, kWrite, command, kProtoWordData, data, 1);
+    }
+    int WriteByteData(uint8_t address, uint8_t command, uint8_t value) override {
+        ULONG64 data[1] = {value};
+        return Xfer(address, kWrite, command, kProtoByteData, data, 1);
+    }
+    int WriteBlockData(uint8_t address, uint8_t command, const uint8_t* bytes, uint8_t size) override {
+        if (size < 1 || size > 32 || !bytes) return -1;
+        // [length][data...] packed little-endian into 5 cells (i2c_smbus_data).
+        uint8_t packed[40] = {};
+        packed[0] = size;
+        for (uint8_t i = 0; i < size; ++i) packed[1 + i] = bytes[i];
+        ULONG64 data[5] = {};
+        for (int i = 0; i < 40; ++i) data[i / 8] |= static_cast<ULONG64>(packed[i]) << (8 * (i % 8));
+        return Xfer(address, kWrite, command, kProtoBlockData, data, 5);
     }
 
 private:
@@ -171,19 +192,22 @@ private:
         return true;
     }
 
-    // Reads only: the direction is always "read".
-    int Xfer(uint8_t address, uint8_t command, ULONG64 protocol) {
+    int Xfer(uint8_t address, ULONG64 direction, uint8_t command, ULONG64 protocol,
+             const ULONG64* data, SIZE_T dataCells) {
         if (address > 0x7F) return -1;
+        // Never write to the SPD hub / EEPROM range, whatever the caller does.
+        if (direction == kWrite && address >= 0x50 && address <= 0x57) return -1;
         MutexGuard g(mutex_);
         if (!g.ok()) return -1;
         // Another program may have switched ports since we opened.
         int current = -1;
         if (!SelectPort(port_, &current)) return -1;
-        ULONG64 in[4] = {address, kRead, command, protocol};
+        ULONG64 in[9] = {address, direction, command, protocol, 0, 0, 0, 0, 0};
+        for (SIZE_T i = 0; i < dataCells && i < 5; ++i) in[4 + i] = data[i];
         ULONG64 out[1] = {0};
         SIZE_T got = 0;
-        if (execute_(handle_, "ioctl_smbus_xfer", in, 4, out, 1, &got) != S_OK) return -1;
-        return static_cast<int>(out[0] & 0xFF);
+        if (execute_(handle_, "ioctl_smbus_xfer", in, 4 + dataCells, out, 1, &got) != S_OK) return -1;
+        return direction == kRead ? static_cast<int>(out[0] & 0xFF) : 0;
     }
 
     HMODULE lib_ = nullptr;
@@ -202,13 +226,23 @@ private:
 
 }  // namespace
 
-std::unique_ptr<SmbusBus> OpenPawnIOPiix4(int port, std::string& error) {
+std::unique_ptr<SmbusWriteBus> OpenPawnIOPiix4Writable(int port, std::string& error) {
     auto bus = std::make_unique<PawnIOSmbus>();
     if (!bus->Init(port, error)) return nullptr;
     return bus;
 }
 
+std::unique_ptr<SmbusBus> OpenPawnIOPiix4(int port, std::string& error) {
+    return OpenPawnIOPiix4Writable(port, error);
+}
+
 #else
+
+std::unique_ptr<SmbusWriteBus> OpenPawnIOPiix4Writable(int, std::string& error) {
+    error = "PawnIO SMBus access is Windows-only";
+    return nullptr;
+}
+
 
 std::unique_ptr<SmbusBus> OpenPawnIOPiix4(int, std::string& error) {
     error = "PawnIO SMBus access is Windows-only";
