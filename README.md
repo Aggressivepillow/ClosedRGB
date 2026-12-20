@@ -10,9 +10,10 @@ GPL-2.0. No OpenRGB process required at runtime.
 - **Gigabyte IT5711: lighting** for the three ARGB headers, the I/O cover and the chipset
   accent: one colour, or a per-LED pattern / slowly circling colours (`--pattern`, `--spin`).
   Confirmed on the real board. The 12 V RGB header is never written.
-- The G.Skill RAM (ENE, SMBus) is still simulated for lighting. `--ram-scan`
-  (`tools/run_ram_scan.bat`) looks for the ENE chips through PawnIO, read-only: ClosedRGB has
-  no SMBus write code at all yet, because a wrong write can corrupt the RAM's SPD.
+- G.Skill RAM (ENE, SMBus via PawnIO, Administrator): `--ram-scan` finds the ENE chips
+  read-only; `--ram-test` (`tools/run_ram_test.bat`) lights them per LED. Writes go only to
+  chips that pass the ENE check within 0x70-0x73, never to the SPD chip, and nothing is saved
+  on the sticks. Not yet part of startup lighting.
 - Effects, profiles, defaults and the Ryujin II screen preview all work in software.
 
 ## Features (current)

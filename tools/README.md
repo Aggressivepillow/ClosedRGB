@@ -71,3 +71,10 @@ them). It only reads the RAM's SMBus at the addresses ENE lighting chips use (th
 OpenRGB) and reports which answer with the ENE signature. Nothing is written to the bus, and
 the SPD chip (0x50-0x57) is never touched. Needs PawnIO installed. Report:
 `%APPDATA%\ClosedRGB\ram-scan.txt`.
+
+## run_ram_test.bat (Windows, writes RAM lighting)
+Builds ClosedRGB and runs `ClosedRGB_CLI --ram-test` as Administrator: each ENE stick that
+passes the read-only check and is in the approved range 0x70-0x73 goes red, green, blue,
+white, then purple/white/baby blue per LED, then back to its own effect. Only ENE register
+writes (pointer 0x00, byte 0x01, block 0x03) to those chips; never the SPD chip, never the
+0xAA "save" value. Report: `%APPDATA%\ClosedRGB\ram-test.txt`.
