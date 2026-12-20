@@ -26,6 +26,15 @@ public:
     // drawn `scale` times bigger. Lower case is drawn as upper case.
     void Text(int x, int y, const std::string& text, int scale, uint8_t r, uint8_t g, uint8_t b);
     static int TextWidth(const std::string& text, int scale);
+    // Text with a soft neon glow of colour `glow` around it.
+    void GlowText(int x, int y, const std::string& text, int scale, uint32_t colour, uint32_t glow);
+    // Mix `rgb` into a rectangle with weight `alpha` (0..255).
+    void Blend(int x, int y, int w, int h, uint32_t rgb, int alpha);
+    // Multiply a row by `percent` (scanlines).
+    void DimRow(int y, int percent);
+    // Shift rows [y, y+h) right by dx pixels, wrapping (glitch).
+    void ShiftRows(int y, int h, int dx);
+    uint32_t At(int x, int y) const;  // 0xRRGGBB, for tests
 
     const std::vector<uint8_t>& Rgb() const { return px_; }
     // What the cooler takes: BGR888, same pixel order.
@@ -40,8 +49,10 @@ private:
 Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame);
 
 // The default live screen: CPU temperature, clock speed and usage (the
-// owner's choice). Black background, theme accents (purple / turquoise).
-Canvas StatsScreen(const HostReadings& host, const std::tm& now);
+// owner's choice), in a neon "cyberpunk" HUD style on black. `frame` drives
+// the small animations (scan sweep, blinking cursor, an occasional glitch);
+// the screen is sent twice a second.
+Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame = 0);
 
 // Live picture stream to a Ryujin (see RyujinIIProtocol.h). HID frames go
 // through AllowedFrame(); the bulk endpoint gets only whole 230400-byte frames.

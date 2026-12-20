@@ -135,6 +135,7 @@ private:
     BulkFactory bulkFactory_;
     std::unique_ptr<RyujinStream> stream_;
     std::chrono::steady_clock::time_point lastStreamFrame_{};
+    int streamFrame_ = 0;  // drives StatsScreen's animation
     std::chrono::steady_clock::time_point lastHostRead_{};
     int streamFailures_ = 0;
     HwStatus hw_;  // working copy, under ioMutex_
