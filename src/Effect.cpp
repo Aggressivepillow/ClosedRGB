@@ -1,4 +1,5 @@
 #include "Effect.h"
+#include <cctype>
 
 std::vector<Effect> EffectManager::GetBuiltInEffects() {
     return {
@@ -27,15 +28,56 @@ Effect EffectManager::Create(EffectType type, Color color, float speed, float br
     e.hue = hue;
     e.saturation = saturation;
     e.reverse = reverse;
-    switch (type) {
-        case EffectType::Static: e.name = "Static"; break;
-        case EffectType::Breathing: e.name = "Breathing"; break;
-        case EffectType::ColorCycle: e.name = "Color Cycle"; break;
-        case EffectType::Starlight: e.name = "Starlight"; break;
-        case EffectType::Raindrops: e.name = "Raindrops"; break;
-        case EffectType::Wave: e.name = "Wave"; break;
-        case EffectType::Spectrum: e.name = "Spectrum"; break;
-        case EffectType::Off: e.name = "Off"; break;
-    }
+    e.name = NameOf(type);
     return e;
+}
+
+std::string EffectManager::NameOf(EffectType type) {
+    switch (type) {
+        case EffectType::Static: return "Static";
+        case EffectType::Breathing: return "Breathing";
+        case EffectType::ColorCycle: return "Color Cycle";
+        case EffectType::Starlight: return "Starlight";
+        case EffectType::Raindrops: return "Raindrops";
+        case EffectType::Wave: return "Wave";
+        case EffectType::Spectrum: return "Spectrum";
+        case EffectType::Off: return "Off";
+    }
+    return "Static";
+}
+
+static bool EqualsIgnoreCase(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool EffectManager::TypeFromName(const std::string& name, EffectType& out) {
+    static const EffectType all[] = {
+        EffectType::Static, EffectType::Breathing, EffectType::ColorCycle,
+        EffectType::Starlight, EffectType::Raindrops, EffectType::Wave,
+        EffectType::Spectrum, EffectType::Off
+    };
+    for (EffectType t : all) {
+        if (EqualsIgnoreCase(name, NameOf(t))) {
+            out = t;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool EffectManager::FindBuiltIn(const std::string& name, Effect& out) {
+    for (const auto& e : GetBuiltInEffects()) {
+        if (EqualsIgnoreCase(name, e.name)) {
+            out = e;
+            return true;
+        }
+    }
+    return false;
 }

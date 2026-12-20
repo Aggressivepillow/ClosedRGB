@@ -34,6 +34,25 @@ static void DrawText(std::vector<uint8_t>& frame, int x, int y,
     }
 }
 
+static std::string MetricValue(Metric m, const SystemStats& s) {
+    auto i = [](float v) { return std::to_string(static_cast<int>(v)); };
+    switch (m) {
+        case Metric::CpuTemp: return i(s.cpuTempC) + "C";
+        case Metric::CpuUsage: return i(s.cpuUsagePercent) + "%";
+        case Metric::CpuClock: return i(s.cpuClockMHz) + "MHz";
+        case Metric::GpuTemp: return i(s.gpuTempC) + "C";
+        case Metric::GpuUsage: return i(s.gpuUsagePercent) + "%";
+        case Metric::GpuClock: return i(s.gpuClockMHz) + "MHz";
+        case Metric::RamUsage: return i(s.ramUsagePercent) + "%";
+        case Metric::RamTemp: return i(s.ramTempC) + "C";
+        case Metric::RamClock: return i(s.ramClockMHz) + "MHz";
+        case Metric::LiquidTemp: return i(s.liquidTempC) + "C";
+        case Metric::PumpRpm: return std::to_string(s.pumpRpm) + "rpm";
+        case Metric::Fps: return i(s.fps);
+    }
+    return "";
+}
+
 static void ApplyVariantStyle(ScreenStyle& style, ROGVariant variant) {
     switch (variant) {
         case ROGVariant::Classic:
@@ -252,8 +271,29 @@ std::vector<uint8_t> ScreenLayoutManager::Render(ScreenLayout layout, const Syst
 
     std::vector<uint8_t> frame(ScreenRenderer::Width * ScreenRenderer::Height * 3, 0);
     FillRect(frame, 0, 0, ScreenRenderer::Width, ScreenRenderer::Height, 14, 14, 18);
-    DrawText(frame, 20, 40, ScreenLayoutManager::GetName(layout), 180, 180, 190, 1.2f);
-    DrawText(frame, 20, 80, "CPU " + std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, 1.0f);
-    DrawText(frame, 20, 110, "FPS " + std::to_string(static_cast<int>(stats.fps)), 255, 255, 255, 1.0f);
+    const float scale = style.fontScale > 0.0f ? style.fontScale : 1.0f;
+    DrawText(frame, 20, 40, ScreenLayoutManager::GetName(layout), 180, 180, 190, 1.2f * scale);
+
+    if (layout == ScreenLayout::CustomText) {
+        DrawText(frame, 20, 90, customText.empty() ? "ClosedRGB" : customText,
+                 255, 255, 255, 1.5f * scale);
+        return frame;
+    }
+
+    if (layout == ScreenLayout::CustomMix && !selected.empty()) {
+        int y = 80;
+        const int step = static_cast<int>(26 * scale);
+        for (Metric m : selected) {
+            if (y > ScreenRenderer::Height - 20) break;
+            DrawText(frame, 20, y, ScreenLayoutManager::GetMetricName(m) + " " + MetricValue(m, stats),
+                     255, 255, 255, scale);
+            y += step;
+        }
+        return frame;
+    }
+
+    // Other layouts are not designed yet; show the two headline numbers.
+    DrawText(frame, 20, 80, "CPU " + std::to_string(static_cast<int>(stats.cpuTempC)) + "C", 255, 255, 255, scale);
+    DrawText(frame, 20, 110, "FPS " + std::to_string(static_cast<int>(stats.fps)), 255, 255, 255, scale);
     return frame;
 }

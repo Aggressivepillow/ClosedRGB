@@ -12,8 +12,8 @@ RyujinLCDController::RyujinLCDController() {
     LOG_INFO("Ryujin II LCD controller created");
 }
 
-void RyujinLCDController::SetColor(uint8_t r, uint8_t g, uint8_t b) {
-    LOG_INFO("Ryujin LCD SetColor (ignored for display)");
+void RyujinLCDController::SetColor(uint8_t, uint8_t, uint8_t) {
+    LOG_DEBUG("Ryujin LCD SetColor (ignored for display)");
 }
 
 void RyujinLCDController::SetMode(const std::string& mode) {
@@ -45,7 +45,7 @@ void RyujinLCDController::UpdateScreen() {
     if (!statsProvider_) return;
     auto stats = statsProvider_->GetStats();
     lastFrame_ = ScreenLayoutManager::Render(currentLayout_, stats, customText_, selectedMetrics_, style_);
-    LOG_INFO("Ryujin LCD frame updated (" << lastFrame_.size() << " bytes)");
+    LOG_DEBUG("Ryujin LCD frame updated (" << lastFrame_.size() << " bytes)");
     // TODO: push lastFrame_ to the actual device once protocol is known
     // Note: FPS should be game FPS (foreground process), not desktop/second monitor FPS.
 }

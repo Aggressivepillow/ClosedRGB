@@ -43,7 +43,7 @@ bool FontLoader::IsLoaded(FreeFont font) {
     return it != loaded_.end() && it->second;
 }
 
-std::vector<uint8_t> FontLoader::RenderChar(FreeFont font, char c, int size, uint8_t r, uint8_t g, uint8_t b) {
+std::vector<uint8_t> FontLoader::RenderChar(FreeFont /*font*/, char c, int size, uint8_t r, uint8_t g, uint8_t b) {
     // Stub: always returns a filled block for now.
     // When a real TTF is loaded, this would rasterize the actual glyph.
     int w = size;

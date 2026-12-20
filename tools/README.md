@@ -1,33 +1,49 @@
 # HID Probe Tool
 
-`hid_probe.cpp` scans for the USB devices we care about and prints their paths plus any immediate data.
+`hid_probe.cpp` lists the USB HID interfaces of the devices we care about and
+does one short read from each. It never writes to a device.
 
 ## Targets
 - Corsair Commander Core XT (`1B1C:0C2A`)
 - Gigabyte IT5711 / AORUS (`048D:5711`)
-- ASUS Ryujin II (typical `0B05:1988`)
+- ASUS Ryujin II (`0B05:1988`, unverified)
+- Every ASUS HID device (`0B05:*`), to find the Ryujin II's real product ID
 
-## Build (example)
+## Build
 
-### Linux
+The main CMake project builds it as the `hid_probe` target whenever hidapi is
+available. On Windows, CMake downloads and builds hidapi automatically.
+
 ```bash
-g++ -o hid_probe hid_probe.cpp -lhidapi-hidraw
+cmake -B build
+cmake --build build --target hid_probe --config Release
 ```
 
-### Windows (with hidapi)
-Link against the hidapi library you already use for ClosedRGB.
+Linux without CMake:
+```bash
+sudo apt install libhidapi-dev
+g++ -o hid_probe hid_probe.cpp $(pkg-config --cflags --libs hidapi-hidraw)
+```
+
+## One-click on Windows
+
+Double-click `setup_and_probe.bat`. It needs Git, CMake and the Visual Studio
+Build Tools (C++ workload). It clones or updates the repo in
+`%USERPROFILE%\ClosedRGB`, builds `hid_probe` and runs it.
 
 ## Run
 ```bash
-./hid_probe
+./build/hid_probe          # Linux
+build\Release\hid_probe    # Windows
 ```
 
 Close iCUE, Gigabyte Control Center, and Armoury Crate first so the devices are free.
+On Linux you may need `sudo` or a udev rule to open hidraw devices.
 
 ## Output
 - Device path
 - Manufacturer / product / serial
-- Interface number
+- Interface number, usage page and usage
 - Any data the device sends immediately (many lighting devices are write-only)
 
-Use the path and any hex data as the starting point for implementing the real HID protocol in the controllers.
+Use this as the starting point for implementing the real HID protocol in the controllers.

@@ -5,32 +5,84 @@
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/RyujinLCDController.h"
 #include "Config.h"
+
+#include <algorithm>
+#include <cmath>
 #include <iostream>
+#include <map>
+
+namespace {
+const Color kDefaultColor(114, 140, 217);
+
+float Clamp01(float v) { return std::max(0.0f, std::min(1.0f, v)); }
+
+float WrapHue(float hue) {
+    float h = std::fmod(hue, 1.0f);
+    return h < 0.0f ? h + 1.0f : h;
+}
+}
+
+bool DeviceManager::ValidIndex(int deviceIndex) const {
+    return deviceIndex >= 0 && deviceIndex < static_cast<int>(devices_.size());
+}
+
+int DeviceManager::FindDevice(const std::string& name) const {
+    for (size_t i = 0; i < devices_.size(); ++i) {
+        if (devices_[i]->GetName() == name) return static_cast<int>(i);
+    }
+    return -1;
+}
 
 void DeviceManager::DetectDevices() {
+    // Keep current default colors across a rescan, keyed by device name.
+    std::map<std::string, Color> previous;
+    for (size_t i = 0; i < devices_.size() && i < defaultColors_.size(); ++i) {
+        previous[devices_[i]->GetName()] = defaultColors_[i];
+    }
+
     devices_.clear();
     effectEngines_.clear();
     currentEffects_.clear();
+    defaultColors_.clear();
 
-    // Real devices from OpenRGB screenshots
-    devices_.push_back(std::make_unique<GigabyteIT5711>());
-    devices_.push_back(std::make_unique<ENE_DRAM>(0x70));
-    devices_.push_back(std::make_unique<ENE_DRAM>(0x72));
-    devices_.push_back(std::make_unique<CorsairCommanderCoreXT>());
-    devices_.push_back(std::make_unique<RyujinLCDController>());
+    // Hardware in the owner's build (IDs from OpenRGB). Each controller's
+    // Detect() decides whether it is present.
+    std::vector<std::unique_ptr<RGBDevice>> candidates;
+    candidates.push_back(std::make_unique<GigabyteIT5711>());
+    candidates.push_back(std::make_unique<ENE_DRAM>(0x70));
+    candidates.push_back(std::make_unique<ENE_DRAM>(0x72));
+    candidates.push_back(std::make_unique<CorsairCommanderCoreXT>());
+    candidates.push_back(std::make_unique<RyujinLCDController>());
 
-    for (size_t i = 0; i < devices_.size(); ++i) {
+    int simulated = 0;
+    for (auto& device : candidates) {
+        if (!device->Detect()) continue;
+        if (device->IsSimulated()) ++simulated;
+
+        auto it = previous.find(device->GetName());
+        defaultColors_.push_back(it != previous.end() ? it->second : kDefaultColor);
+
         effectEngines_.push_back(std::make_unique<EffectEngine>());
         Effect def = EffectManager::GetDefault();
         effectEngines_.back()->SetEffect(def);
         currentEffects_.push_back(def);
+
+        devices_.push_back(std::move(device));
     }
 
-    if (defaultColors_.size() != devices_.size()) {
-        defaultColors_.assign(devices_.size(), Color(114, 140, 217));
-    }
+    LOG_INFO("Detection complete. " << devices_.size() << " device(s) registered"
+             << (simulated ? " (" + std::to_string(simulated) + " simulated)" : std::string()) << ".");
+}
 
-    LOG_INFO("Detection complete. " << devices_.size() << " device(s) registered.");
+bool DeviceManager::SetColor(int deviceIndex, uint8_t r, uint8_t g, uint8_t b) {
+    if (!ValidIndex(deviceIndex)) return false;
+    const Color c(r, g, b);
+    devices_[deviceIndex]->SetColor(r, g, b);
+    defaultColors_[deviceIndex] = c;
+    Effect e = Effect::StaticColor(c);
+    effectEngines_[deviceIndex]->SetEffect(e);
+    currentEffects_[deviceIndex] = e;
+    return true;
 }
 
 void DeviceManager::SetAllColor(uint8_t r, uint8_t g, uint8_t b) {
@@ -39,15 +91,7 @@ void DeviceManager::SetAllColor(uint8_t r, uint8_t g, uint8_t b) {
         return;
     }
     for (size_t i = 0; i < devices_.size(); ++i) {
-        devices_[i]->SetColor(r, g, b);
-        if (i < defaultColors_.size()) {
-            defaultColors_[i] = Color(r, g, b);
-        }
-        if (i < effectEngines_.size()) {
-            Effect e = Effect::StaticColor(Color(r, g, b));
-            effectEngines_[i]->SetEffect(e);
-            currentEffects_[i] = e;
-        }
+        SetColor(static_cast<int>(i), r, g, b);
     }
 }
 
@@ -61,7 +105,8 @@ void DeviceManager::ListDevices() const {
     for (size_t i = 0; i < devices_.size(); ++i) {
         const auto& device = devices_[i];
         std::cout << "  [" << i << "] " << device->GetName()
-                  << " (" << device->GetType() << ")";
+                  << " (" << device->GetType() << ")"
+                  << (device->IsSimulated() ? " [simulated]" : "");
         if (i < defaultColors_.size()) {
             std::cout << "  default=" << defaultColors_[i].ToHex();
         }
@@ -76,6 +121,10 @@ void DeviceManager::ListDevices() const {
     }
 }
 
+bool DeviceManager::SaveDefaults() const {
+    return SaveDefaults(Config::PathFor("defaults.cfg"));
+}
+
 bool DeviceManager::SaveDefaults(const std::string& path) const {
     std::vector<DeviceProfile> profiles;
     for (size_t i = 0; i < devices_.size() && i < defaultColors_.size(); ++i) {
@@ -88,36 +137,38 @@ bool DeviceManager::SaveDefaults(const std::string& path) const {
     return Config::Save(path, profiles);
 }
 
+bool DeviceManager::LoadDefaults() {
+    return LoadDefaults(Config::ResolveForRead("defaults.cfg"));
+}
+
 bool DeviceManager::LoadDefaults(const std::string& path) {
     std::vector<DeviceProfile> profiles;
     if (!Config::Load(path, profiles)) return false;
 
-    defaultColors_.clear();
+    int matched = 0;
     for (const auto& p : profiles) {
-        defaultColors_.push_back(p.color);
+        int idx = FindDevice(p.name);
+        if (idx < 0) {
+            LOG_INFO("Saved default for '" << p.name << "' has no matching device, skipped");
+            continue;
+        }
+        defaultColors_[idx] = p.color;
+        ++matched;
     }
-    while (defaultColors_.size() < devices_.size()) {
-        defaultColors_.push_back(Color(114, 140, 217));
-    }
-    LOG_INFO("Loaded " << defaultColors_.size() << " default colors");
+    LOG_INFO("Loaded default colors for " << matched << " of " << devices_.size() << " device(s)");
     return true;
 }
 
 void DeviceManager::ApplyDefaults() {
     for (size_t i = 0; i < devices_.size() && i < defaultColors_.size(); ++i) {
         const Color& c = defaultColors_[i];
-        devices_[i]->SetColor(c.r, c.g, c.b);
-        if (i < effectEngines_.size()) {
-            Effect e = Effect::StaticColor(c);
-            effectEngines_[i]->SetEffect(e);
-            currentEffects_[i] = e;
-        }
+        SetColor(static_cast<int>(i), c.r, c.g, c.b);
     }
     LOG_INFO("Applied default colors");
 }
 
 void DeviceManager::SetEffect(int deviceIndex, const Effect& effect) {
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(effectEngines_.size())) return;
+    if (!ValidIndex(deviceIndex)) return;
     effectEngines_[deviceIndex]->SetEffect(effect);
     currentEffects_[deviceIndex] = effect;
     LOG_INFO("Effect set on device " << deviceIndex << ": " << effect.name);
@@ -146,66 +197,53 @@ Effect DeviceManager::GetEffect(int deviceIndex) const {
 }
 
 void DeviceManager::SetBrightness(int deviceIndex, float brightness) {
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
-    currentEffects_[deviceIndex].brightness = std::max(0.0f, std::min(1.0f, brightness));
+    if (!ValidIndex(deviceIndex)) return;
+    currentEffects_[deviceIndex].brightness = Clamp01(brightness);
     effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
 }
 
 void DeviceManager::SetAllBrightness(float brightness) {
-    for (size_t i = 0; i < currentEffects_.size(); ++i) {
-        currentEffects_[i].brightness = std::max(0.0f, std::min(1.0f, brightness));
-        effectEngines_[i]->SetEffect(currentEffects_[i]);
-    }
+    for (size_t i = 0; i < devices_.size(); ++i) SetBrightness(static_cast<int>(i), brightness);
 }
 
 void DeviceManager::SetHue(int deviceIndex, float hue) {
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
-    currentEffects_[deviceIndex].hue = std::fmod(hue, 1.0f);
-    if (currentEffects_[deviceIndex].hue < 0) currentEffects_[deviceIndex].hue += 1.0f;
+    if (!ValidIndex(deviceIndex)) return;
+    currentEffects_[deviceIndex].hue = WrapHue(hue);
     effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
 }
 
 void DeviceManager::SetAllHue(float hue) {
-    for (size_t i = 0; i < currentEffects_.size(); ++i) {
-        currentEffects_[i].hue = std::fmod(hue, 1.0f);
-        if (currentEffects_[i].hue < 0) currentEffects_[i].hue += 1.0f;
-        effectEngines_[i]->SetEffect(currentEffects_[i]);
-    }
+    for (size_t i = 0; i < devices_.size(); ++i) SetHue(static_cast<int>(i), hue);
 }
 
 void DeviceManager::SetSaturation(int deviceIndex, float saturation) {
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
-    currentEffects_[deviceIndex].saturation = std::max(0.0f, std::min(1.0f, saturation));
+    if (!ValidIndex(deviceIndex)) return;
+    currentEffects_[deviceIndex].saturation = Clamp01(saturation);
     effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
 }
 
 void DeviceManager::SetAllSaturation(float saturation) {
-    for (size_t i = 0; i < currentEffects_.size(); ++i) {
-        currentEffects_[i].saturation = std::max(0.0f, std::min(1.0f, saturation));
-        effectEngines_[i]->SetEffect(currentEffects_[i]);
-    }
+    for (size_t i = 0; i < devices_.size(); ++i) SetSaturation(static_cast<int>(i), saturation);
 }
 
 void DeviceManager::SetReverse(int deviceIndex, bool reverse) {
-    if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) return;
+    if (!ValidIndex(deviceIndex)) return;
     currentEffects_[deviceIndex].reverse = reverse;
     effectEngines_[deviceIndex]->SetEffect(currentEffects_[deviceIndex]);
 }
 
 void DeviceManager::SetAllReverse(bool reverse) {
-    for (size_t i = 0; i < currentEffects_.size(); ++i) {
-        currentEffects_[i].reverse = reverse;
-        effectEngines_[i]->SetEffect(currentEffects_[i]);
-    }
+    for (size_t i = 0; i < devices_.size(); ++i) SetReverse(static_cast<int>(i), reverse);
 }
 
 bool DeviceManager::SaveProfile(const std::string& path, const std::string& name) const {
+    if (path.empty()) return false;
     Profile p;
     p.name = name;
     for (size_t i = 0; i < devices_.size(); ++i) {
         DeviceState s;
         s.deviceName = devices_[i]->GetName();
-        s.color = (i < defaultColors_.size()) ? defaultColors_[i] : Color(114, 140, 217);
+        s.color = (i < defaultColors_.size()) ? defaultColors_[i] : kDefaultColor;
         s.effect = (i < currentEffects_.size()) ? currentEffects_[i] : EffectManager::GetDefault();
         p.devices.push_back(s);
     }
@@ -213,20 +251,23 @@ bool DeviceManager::SaveProfile(const std::string& path, const std::string& name
 }
 
 bool DeviceManager::LoadAndApplyProfile(const std::string& path) {
+    if (path.empty()) return false;
     Profile p;
     if (!ProfileManager::Load(path, p)) return false;
 
-    for (size_t i = 0; i < devices_.size() && i < p.devices.size(); ++i) {
-        const auto& state = p.devices[i];
-        devices_[i]->SetColor(state.color.r, state.color.g, state.color.b);
-        if (i < defaultColors_.size()) {
-            defaultColors_[i] = state.color;
+    int applied = 0;
+    for (const auto& state : p.devices) {
+        int idx = FindDevice(state.deviceName);
+        if (idx < 0) {
+            LOG_INFO("Profile entry '" << state.deviceName << "' has no matching device, skipped");
+            continue;
         }
-        if (i < effectEngines_.size()) {
-            effectEngines_[i]->SetEffect(state.effect);
-            currentEffects_[i] = state.effect;
-        }
+        devices_[idx]->SetColor(state.color.r, state.color.g, state.color.b);
+        defaultColors_[idx] = state.color;
+        effectEngines_[idx]->SetEffect(state.effect);
+        currentEffects_[idx] = state.effect;
+        ++applied;
     }
-    LOG_INFO("Applied profile '" << p.name << "'");
+    LOG_INFO("Applied profile '" << p.name << "' to " << applied << " device(s)");
     return true;
 }

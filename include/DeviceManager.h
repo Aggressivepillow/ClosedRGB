@@ -13,14 +13,21 @@ class DeviceManager {
 public:
     void DetectDevices();
 
+    // Set a static color on one device (index from GetDevices()) or on all.
+    // Also becomes that device's default color and replaces its effect.
+    bool SetColor(int deviceIndex, uint8_t r, uint8_t g, uint8_t b);
     void SetAllColor(uint8_t r, uint8_t g, uint8_t b);
     void ListDevices() const;
 
     const std::vector<std::unique_ptr<RGBDevice>>& GetDevices() const { return devices_; }
 
-    // Default color persistence
-    bool SaveDefaults(const std::string& path = "defaults.cfg") const;
-    bool LoadDefaults(const std::string& path = "defaults.cfg");
+    // Default color persistence. Without a path, uses defaults.cfg in the
+    // settings folder (Config::PathFor). Saved colors are matched to devices
+    // by name, so adding or reordering devices does not mix them up.
+    bool SaveDefaults() const;
+    bool SaveDefaults(const std::string& path) const;
+    bool LoadDefaults();
+    bool LoadDefaults(const std::string& path);
     void ApplyDefaults();
 
     // Effects
@@ -42,7 +49,11 @@ public:
     bool SaveProfile(const std::string& path, const std::string& name) const;
     bool LoadAndApplyProfile(const std::string& path);
 
+    int FindDevice(const std::string& name) const;  // -1 if not registered
+
 private:
+    bool ValidIndex(int deviceIndex) const;
+
     std::vector<std::unique_ptr<RGBDevice>> devices_;
     std::vector<Color> defaultColors_;
     std::vector<std::unique_ptr<EffectEngine>> effectEngines_;

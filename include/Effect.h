@@ -46,4 +46,14 @@ public:
     static Effect Create(EffectType type, Color color = Color(114, 140, 217),
                          float speed = 1.0f, float brightness = 1.0f,
                          float hue = 0.0f, float saturation = 1.0f, bool reverse = false);
+
+    // Display name of an effect type ("Color Cycle", ...).
+    static std::string NameOf(EffectType type);
+
+    // Look up an effect type by its display name, case-insensitive
+    // ("color cycle" -> ColorCycle). Returns false if the name is unknown.
+    static bool TypeFromName(const std::string& name, EffectType& out);
+
+    // Find a built-in effect by display name, case-insensitive.
+    static bool FindBuiltIn(const std::string& name, Effect& out);
 };

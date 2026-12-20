@@ -59,16 +59,17 @@ ARCHITECTURE.md
 
 ### RGBDevice
 All hardware implements this. Currently:
-- `GetName()` / `GetType()`
-- `SetColor(r, g, b)`
-- `SetMode(mode)`
+- `GetName()` / `GetType()` (the name is how saved settings find the device)
+- `Detect()`: probe for the hardware; return false to skip registration
+- `IsSimulated()`: true when the device could not be probed and is a placeholder
+- `SetColor(r, g, b)`, `SetMode(mode)`, optional `SetEffect(effect)`
 
 Future: zones, LED counts, brightness, etc.
 
 ### DeviceManager
-- Detects / registers devices
-- Applies colors
-- Saves / loads default colors (`defaults.cfg`)
+- Calls each controller's `Detect()` and registers the ones present
+- Applies colors and runs one EffectEngine per device
+- Saves / loads default colors (`defaults.cfg` in the settings folder) and profiles, matched by device name
 
 ### EffectEngine
 Advances effects over time (Static, Breathing, ColorCycle, Off) and returns the current color.
@@ -89,12 +90,14 @@ Simple text-based storage for defaults and named profiles.
 ## Adding a Real Controller
 1. Create a class inheriting `RGBDevice` in `src/controllers/`
 2. Implement the protocol (adapted from OpenRGB where possible)
-3. Register it in `DeviceManager::DetectDevices()`
-4. Add tests
+3. Implement `Detect()` so it returns false when the hardware is absent
+   (USB: use `ProbeHid()` from `controllers/HidProbe.h`)
+4. Register it in `DeviceManager::DetectDevices()`
+5. Add tests
 
 ## Current Status
 - CLI + GUI skeleton working
-- Placeholder devices registered
+- Devices registered through `Detect()`; USB presence checked with hidapi
 - Default color save/load + named profiles
 - Effect engine with basic timing
 - Ryujin screen renderer + GUI preview (stub stats)
@@ -102,7 +105,6 @@ Simple text-based storage for defaults and named profiles.
 - Real protocol implementations still pending device IDs / testing
 
 ## Next Logical Steps
-- Wire EffectEngine into device updates
 - Real system stats source (LibreHardwareMonitor or similar)
 - USB frame upload for Ryujin II once protocol is known
 - Extract specific OpenRGB controllers for Gigabyte / ENE / Commander Core XT

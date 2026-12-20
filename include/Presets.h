@@ -28,4 +28,9 @@ public:
     static bool SaveScreenPreset(const std::string& path, const ScreenPreset& preset);
     static bool LoadScreenPreset(const std::string& path, ScreenPreset& preset);
     static std::vector<std::string> ListScreenPresets();
+
+    // Paths in the settings folder (presets/effects, presets/screens).
+    // Return "" if the name is not a safe file name (see Config::IsSafeName).
+    static std::string EffectPresetPath(const std::string& name);
+    static std::string ScreenPresetPath(const std::string& name);
 };

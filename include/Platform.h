@@ -12,4 +12,11 @@ bool IsElevated();
 // Call once at startup.
 void Initialize();
 
+// Per-user folder for settings, created on first use:
+//   Windows: %APPDATA%\ClosedRGB
+//   Linux:   $XDG_CONFIG_HOME/ClosedRGB or ~/.config/ClosedRGB
+// The CLOSEDRGB_CONFIG_DIR environment variable overrides both.
+// Falls back to the current directory if the folder cannot be created.
+std::string GetConfigDir();
+
 } // namespace Platform

@@ -1,4 +1,5 @@
 #include "EffectEngine.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
