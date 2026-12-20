@@ -303,9 +303,11 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     c.GlowText(16, 12, "CPU", 2, kWhite, kPink);
     text(c, 16 + Canvas::TextWidth("CPU", 2) + 8, 19, "// CORE", 1, kDimCyan + 0x206060);
     {
-        char hhmm[8];
-        std::snprintf(hhmm, sizeof(hhmm), (frame % 2 == 0) ? "%02d:%02d" : "%02d %02d", now.tm_hour, now.tm_min);
-        const std::string t = hhmm;
+        const int hour = now.tm_hour % 12;
+        char timeText[9];
+        std::snprintf(timeText, sizeof(timeText), "%d%c%02d %s", hour == 0 ? 12 : hour,
+                      frame % 2 == 0 ? ':' : ' ', now.tm_min, now.tm_hour < 12 ? "AM" : "PM");
+        const std::string t = timeText;
         text(c, W - 16 - Canvas::TextWidth(t, 2), 12, t, 2, kCyan);
     }
     fill(c, 16, 32, W - 32, 1, kPink);
