@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag such as v1.0.0 to build the Windows binaries, test them and
+# publish a GitHub release with a zip of everything needed to run ClosedRGB.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write  # create the release and upload the zip
+
+jobs:
+  windows:
+    name: Windows release
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $out = "ClosedRGB-$tag-windows-x64"
+          New-Item -ItemType Directory -Force -Path "$out\tools" | Out-Null
+          foreach ($exe in "ClosedRGB_CLI.exe", "ClosedRGB_Background.exe", "ClosedRGB_GUI.exe") {
+            $p = Join-Path "build\Release" $exe
+            if (-not (Test-Path $p)) { throw "missing $p" }
+            Copy-Item $p $out
+          }
+          Get-ChildItem "build\Release" -Filter *.dll | Copy-Item -Destination $out
+          Copy-Item dependencies\PawnIO\SmbusPIIX4.bin, dependencies\PawnIO\AMDFamily17.bin $out
+          Copy-Item tools\startup_task.ps1 "$out\tools"
+          Copy-Item release\install.bat, release\uninstall.bat $out
+          Copy-Item LICENSE, README.md, PROTOCOLS.md, .github\RELEASE_NOTES.md $out
+          Copy-Item dependencies\README.md "$out\DEPENDENCIES.md"
+          Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
+          (Get-FileHash "$out.zip" -Algorithm SHA256).Hash.ToLower() + "  $out.zip" | Out-File -Encoding ascii "$out.zip.sha256"
+          "ZIP=$out.zip" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" "$env:ZIP" "$env:ZIP.sha256" `
+            --title "ClosedRGB ${{ github.ref_name }}" --notes-file .github/RELEASE_NOTES.md --verify-tag
