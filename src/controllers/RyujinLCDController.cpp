@@ -3,6 +3,7 @@
 #include "HardwareOutput.h"
 #include "Config.h"
 
+#include <ctime>
 #include <fstream>
 
 RyujinLCDController::RyujinLCDController() {
@@ -72,6 +73,7 @@ RyujinLCDController::~RyujinLCDController() {
     cv_.notify_all();
     if (thread_.joinable()) thread_.join();
     std::lock_guard<std::mutex> io(ioMutex_);
+    StopStreamLocked();  // hand the screen back to the ROG animation
     transport_.reset();
 }
 
@@ -83,12 +85,16 @@ bool RyujinLCDController::Detect() {
             const std::string path = FindHidPath(RyujinII::kVid, m.pid, RyujinII::kInterface, 0, 0);
             if (path.empty()) continue;
             factory_ = [path] { return OpenHidTransport(path); };
+            const uint16_t pid = m.pid;
+            bulkFactory_ = [pid](std::string& error) { return OpenRyujinBulk(RyujinII::kVid, pid, error); };
             gen_ = m.gen;
             modelName_ = m.name;
             simulated_ = false;
-            textOutput_ = TextOutputConfigured();
-            LOG_INFO(m.name << " found (0B05:" << std::hex << m.pid << std::dec << "). LCD text mode "
-                            << (textOutput_ ? "on" : "off (ryujin-lcd.txt: text to enable)")
+            mode_ = ConfiguredScreenMode();
+            LOG_INFO(m.name << " found (0B05:" << std::hex << m.pid << std::dec << "). Screen: "
+                            << (mode_ == ScreenMode::Stream ? "ClosedRGB live screen"
+                                : mode_ == ScreenMode::Text ? "text page"
+                                                            : "left to other programs (--lcd-mode to change)")
                             << "; pump and fans are never touched.");
             break;
         }
@@ -186,17 +192,33 @@ std::vector<RyujinII::Line> RyujinLCDController::BuildLines(RyujinII::Gen gen, c
     };
 }
 
-bool RyujinLCDController::TextOutputConfigured() {
+bool RyujinLCDController::ParseScreenMode(const std::string& text, ScreenMode& out) {
+    std::string t = text;
+    while (!t.empty() && (t.back() == '\r' || t.back() == ' ' || t.back() == '\n')) t.pop_back();
+    if (t == "off") out = ScreenMode::Off;
+    else if (t == "text") out = ScreenMode::Text;
+    else if (t == "stream") out = ScreenMode::Stream;
+    else return false;
+    return true;
+}
+
+RyujinLCDController::ScreenMode RyujinLCDController::ConfiguredScreenMode() {
     std::ifstream f(Config::ResolveForRead("ryujin-lcd.txt"));
     std::string line;
     std::getline(f, line);
-    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-    return line == "text";
+    ScreenMode m = ScreenMode::Off;
+    ParseScreenMode(line, m);
+    return m;
 }
 
-void RyujinLCDController::SetTextOutput(bool on) {
+void RyujinLCDController::SetScreenMode(ScreenMode mode) {
     std::lock_guard<std::mutex> io(ioMutex_);
-    textOutput_ = on;
+    mode_ = mode;
+}
+
+void RyujinLCDController::SetBulkFactory(BulkFactory factory) {
+    std::lock_guard<std::mutex> io(ioMutex_);
+    bulkFactory_ = std::move(factory);
 }
 
 void RyujinLCDController::SetHostSensors(std::shared_ptr<HostSensors> sensors) {
@@ -206,12 +228,19 @@ void RyujinLCDController::SetHostSensors(std::shared_ptr<HostSensors> sensors) {
 
 void RyujinLCDController::Tick() {
     std::lock_guard<std::mutex> io(ioMutex_);
-    if (!HardwareOutput::Enabled() || !textOutput_) {
+    if (!HardwareOutput::Enabled() || mode_ == ScreenMode::Off) {
         // Stop sending; the screen keeps its last text until another program
-        // (Armoury Crate) changes it.
+        // (Armoury Crate) changes it. A live picture is handed back.
+        StopStreamLocked();
         if (transport_) CloseLocked("");
         return;
     }
+    if (mode_ == ScreenMode::Stream) {
+        if (transport_) CloseLocked("");
+        TickStreamLocked();
+        return;
+    }
+    StopStreamLocked();
     const auto now = std::chrono::steady_clock::now();
     if (textModeSet_ && now - lastUpdate_ < kUpdate) return;
     if (!OpenLocked()) return;
@@ -263,6 +292,71 @@ void RyujinLCDController::Tick() {
     hw_.lines = lines;
     ++hw_.updates;
     hw_.lastError.clear();
+    PublishLocked();
+}
+
+void RyujinLCDController::StopStreamLocked() {
+    if (!stream_) return;
+    std::string log;
+    if (!stream_->Stop(log)) LOG_WARN("Ryujin: could not hand the screen back: " << log);
+    stream_.reset();
+    hw_.live = false;
+    PublishLocked();
+}
+
+void RyujinLCDController::TickStreamLocked() {
+    const auto now = std::chrono::steady_clock::now();
+    if (stream_ && now - lastStreamFrame_ < kStreamInterval) return;
+    if (!stream_) {
+        if (lastOpenAttempt_ != std::chrono::steady_clock::time_point{} && now - lastOpenAttempt_ < kReopen) return;
+        lastOpenAttempt_ = now;
+        std::string error;
+        auto hid = factory_ ? factory_() : nullptr;
+        auto bulk = hid && bulkFactory_ ? bulkFactory_(error) : nullptr;
+        if (!hid) error = "could not open the Ryujin";
+        if (!hid || !bulk) {
+            if (error != hw_.lastError) LOG_WARN("Ryujin live screen waiting: " << error);
+            hw_.lastError = error;
+            PublishLocked();
+            return;
+        }
+        auto stream = std::make_unique<RyujinStream>(std::move(hid), std::move(bulk));
+        std::string log;
+        if (!stream->Start(log)) {
+            hw_.lastError = "live mode refused";
+            LOG_WARN("Ryujin: live mode refused: " << log);
+            PublishLocked();
+            return;
+        }
+        stream_ = std::move(stream);
+        streamFailures_ = 0;
+        hw_.lastError.clear();
+        LOG_INFO("Ryujin: ClosedRGB live screen on");
+    }
+    lastStreamFrame_ = now;
+    if (hostSensors_ && (lastHostRead_ == std::chrono::steady_clock::time_point{} ||
+                         now - lastHostRead_ >= std::chrono::seconds(1))) {
+        hw_.host = hostSensors_->Read();
+        lastHostRead_ = now;
+    }
+    const std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    if (stream_->SendFrame(StatsScreen(hw_.host, local).Bgr())) {
+        streamFailures_ = 0;
+        hw_.live = true;
+        ++hw_.updates;
+    } else if (++streamFailures_ >= 3) {
+        // Start over (after the reopen delay); another program may have taken the screen.
+        stream_.reset();
+        hw_.live = false;
+        hw_.lastError = "picture frames refused";
+        LOG_WARN("Ryujin: picture frames refused; retrying in a few seconds");
+    }
     PublishLocked();
 }
 

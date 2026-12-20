@@ -86,7 +86,7 @@ if(CLOSEDRGB_HAVE_HIDAPI)
 endif()
 if(WIN32)
     # Ryujin picture stream (WinUSB bulk endpoint).
-    target_link_libraries(ClosedRGB_Core PUBLIC winusb setupapi)
+    target_link_libraries(ClosedRGB_Core PUBLIC winusb setupapi pdh)
 endif()
 if(MSVC)
     target_compile_options(ClosedRGB_Core PRIVATE /W4 /utf-8)

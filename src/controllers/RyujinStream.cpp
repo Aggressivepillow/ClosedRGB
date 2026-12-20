@@ -126,6 +126,42 @@ Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame)
     return c;
 }
 
+namespace {
+
+void Bar(Canvas& c, int x, int y, int w, int h, std::optional<float> pct, uint32_t rgb) {
+    c.Fill(x, y, w, h, 255, 255, 255);
+    c.Fill(x + 1, y + 1, w - 2, h - 2, 25, 25, 30);
+    if (!pct) return;
+    const float p = std::clamp(*pct, 0.0f, 100.0f);
+    c.Fill(x + 1, y + 1, static_cast<int>((w - 2) * p / 100.0f), h - 2, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF,
+           rgb & 0xFF);
+}
+
+std::string Num(std::optional<float> v, const char* fmt, const char* none = "--") {
+    if (!v) return none;
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), fmt, static_cast<double>(*v));
+    return buf;
+}
+
+}  // namespace
+
+Canvas StatsScreen(const HostReadings& host, const std::tm& /*now*/) {
+    // Owner's first screen (2026-12-20): CPU temperature, clock speed and usage.
+    Canvas c;
+    c.Fill(0, 0, Canvas::W, Canvas::H, 0, 0, 0);  // black (owner, 2026-12-20)
+    auto centered = [&](int y, const std::string& t, int scale, uint8_t r = 255, uint8_t g = 255, uint8_t b = 255) {
+        c.Text((Canvas::W - Canvas::TextWidth(t, scale)) / 2, y, t, scale, r, g, b);
+    };
+    centered(10, "CPU", 3, 0x89, 0xCF, 0xF0);                 // baby blue
+    centered(42, Num(host.cpuC, "%.0f*"), 9);                  // temperature, 63 px high
+    centered(122, host.cpuMHz ? Num(*host.cpuMHz / 1000.0f, "%.2f GHZ") : std::string("-- GHZ"), 4,
+             0x40, 0xE0, 0xD0);                                // turquoise
+    Bar(c, 16, 168, Canvas::W - 32, 22, host.cpuLoad, 0x8000FF);
+    centered(202, "USAGE " + Num(host.cpuLoad, "%.0f%%"), 3);
+    return c;
+}
+
 RyujinStream::RyujinStream(std::unique_ptr<HidTransport> hid, std::unique_ptr<BulkOut> bulk)
     : hid_(std::move(hid)), bulk_(std::move(bulk)) {}
 

@@ -25,7 +25,11 @@ GPL-2.0. No OpenRGB process required at runtime.
   speed, display power, media/flash and firmware commands are refused in code, so Armoury Crate
   keeps the pump and fans. Protocol from liquidctl, marzliak/asus-rog-protocol-notes (II) and
   zaclanzon/ryujin-iii-lcd-linux (III).
-- Ryujin picture stream (experimental, Windows): `--lcd-stream-test` sends a 320x240 test picture
+- Ryujin live screen (Windows): `--lcd-mode stream` makes ClosedRGB draw its own screen (CPU
+  temperature, clock speed and usage) twice a second at startup; `--lcd-preview file.bmp`
+  saves how it looks. It waits while another program (AIDA64) holds the screen, and hands the
+  screen back to the ROG animation when ClosedRGB stops. Verified on the Ryujin III WB.
+- Ryujin picture stream test: `--lcd-stream-test` sends a 320x240 test picture
   with live temperatures to the screen for ~15 s over its WinUSB interface (the live mode AIDA64
   uses), then returns to the ROG animation. Nothing is stored on the cooler. AIDA64's ROG AIO LCD
   output must be off while it runs.

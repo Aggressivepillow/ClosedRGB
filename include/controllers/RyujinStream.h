@@ -3,6 +3,9 @@
 #include "controllers/HidTransport.h"
 #include "controllers/RyujinIIProtocol.h"
 #include "controllers/UsbBulk.h"
+#include "sensors/HostSensors.h"
+
+#include <ctime>
 
 #include <cstdint>
 #include <memory>
@@ -35,6 +38,10 @@ private:
 // The stream test picture: theme gradient, CPU / GPU temperatures, a frame
 // counter and red / green / blue bars (to check the colour order).
 Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame);
+
+// The default live screen: CPU temperature, clock speed and usage (the
+// owner's choice). Black background, theme accents (purple / turquoise).
+Canvas StatsScreen(const HostReadings& host, const std::tm& now);
 
 // Live picture stream to a Ryujin (see RyujinIIProtocol.h). HID frames go
 // through AllowedFrame(); the bulk endpoint gets only whole 230400-byte frames.

@@ -437,3 +437,105 @@ TEST(HostSensors, DecodesAmdTctlLikeK10temp) {
     EXPECT_FLOAT_EQ(AmdTctl::Decode((800u << 21) | (3u << 16)), 51.0f);
     EXPECT_FLOAT_EQ(AmdTctl::Decode((361u << 21) | (1u << 16)), 45.125f);
 }
+
+// --- Live screen in the background ---------------------------------------
+
+TEST(RyujinLCD, ScreenModeParsesSettings) {
+    RyujinLCDController::ScreenMode m;
+    ASSERT_TRUE(RyujinLCDController::ParseScreenMode("stream\r\n", m));
+    EXPECT_EQ(m, RyujinLCDController::ScreenMode::Stream);
+    ASSERT_TRUE(RyujinLCDController::ParseScreenMode("text", m));
+    EXPECT_EQ(m, RyujinLCDController::ScreenMode::Text);
+    ASSERT_TRUE(RyujinLCDController::ParseScreenMode("off", m));
+    EXPECT_EQ(m, RyujinLCDController::ScreenMode::Off);
+    EXPECT_FALSE(RyujinLCDController::ParseScreenMode("gif", m));
+}
+
+TEST(RyujinLCD, StreamModeSendsFramesAndHandsBackOnExit) {
+    LiveOutput on(true);
+    auto hidSt = std::make_shared<FakeRyujinState>();
+    auto bulkSt = std::make_shared<FakeBulkState>();
+    {
+        auto lcd = MakeLcd(hidSt);
+        lcd->SetBulkFactory([bulkSt](std::string&) -> std::unique_ptr<BulkOut> {
+            return std::make_unique<FakeBulk>(bulkSt);
+        });
+        lcd->SetScreenMode(RyujinLCDController::ScreenMode::Stream);
+        lcd->Tick();
+        EXPECT_TRUE(lcd->GetHwStatus().live) << lcd->GetHwStatus().lastError;
+        EXPECT_EQ(lcd->GetHwStatus().updates, 1);
+        EXPECT_EQ(bulkSt->writes.size(), 57u);
+        lcd->Tick();  // inside the frame interval: nothing new
+        EXPECT_EQ(bulkSt->writes.size(), 57u);
+        std::this_thread::sleep_for(RyujinLCDController::kStreamInterval + std::chrono::milliseconds(20));
+        lcd->Tick();
+        EXPECT_EQ(lcd->GetHwStatus().updates, 2);
+    }
+    // Live mode, two announced frames, then the ROG animation on destruction.
+    std::vector<std::pair<uint8_t, uint8_t>> cmds;
+    for (const auto& f : hidSt->sent) {
+        EXPECT_TRUE(R::AllowedFrame(f));
+        cmds.push_back({f[1], f[2]});
+    }
+    const std::vector<std::pair<uint8_t, uint8_t>> expected = {{0x51, 0x20}, {0x7F, 0x03}, {0x7F, 0x03}, {0x51, 0x14}};
+    EXPECT_EQ(cmds, expected);
+}
+
+TEST(RyujinLCD, StreamModeWaitsWhileAnotherProgramHoldsTheScreen) {
+    LiveOutput on(true);
+    auto hidSt = std::make_shared<FakeRyujinState>();
+    auto lcd = MakeLcd(hidSt);
+    int tries = 0;
+    lcd->SetBulkFactory([&tries](std::string& error) -> std::unique_ptr<BulkOut> {
+        ++tries;
+        error = "another program is using the screen";
+        return nullptr;
+    });
+    lcd->SetScreenMode(RyujinLCDController::ScreenMode::Stream);
+    lcd->Tick();
+    lcd->Tick();  // inside the retry delay
+    EXPECT_EQ(tries, 1);
+    EXPECT_FALSE(lcd->GetHwStatus().live);
+    EXPECT_NE(lcd->GetHwStatus().lastError.find("another program"), std::string::npos);
+    EXPECT_TRUE(hidSt->sent.empty());
+}
+
+TEST(RyujinStream, StatsScreenRendersWithAndWithoutReadings) {
+    std::tm now{};
+    now.tm_hour = 9;
+    now.tm_min = 5;
+    now.tm_mday = 20;
+    now.tm_mon = 11;
+    now.tm_wday = 0;
+    HostReadings host;
+    host.cpuC = 61.0f;
+    host.cpuLoad = 23.0f;
+    host.gpuC = 38.0f;
+    host.ramUsed = 40.0f;
+    host.ramUsedGB = 12.5f;
+    host.cpuMHz = 5420.0f;
+    const auto full = StatsScreen(host, now);
+    const auto empty = StatsScreen({}, now);
+    EXPECT_EQ(full.Rgb().size(), R::kStreamFrameBytes);
+    EXPECT_NE(full.Rgb(), empty.Rgb());
+}
+
+TEST(HostSensors, CpuLoadAndGpuLoad) {
+    EXPECT_FLOAT_EQ(*CpuLoadPercent(100, 1000, 175, 1100), 25.0f);
+    EXPECT_FALSE(CpuLoadPercent(100, 1000, 100, 1000).has_value());
+    EXPECT_FALSE(CpuLoadPercent(100, 1000, 300, 1100).has_value());
+    const auto s = Aida64::Parse(
+        "<sys><id>SGPU1UTI</id><label>GPU1</label><value>12</value></sys>"
+        "<sys><id>SGPU2UTI</id><label>GPU2</label><value>87</value></sys>"
+        "<sys><id>SCPUUTI</id><label>CPU</label><value>5</value></sys>");
+    float p = 0;
+    ASSERT_TRUE(Aida64::PickGpuLoad(s, p));
+    EXPECT_FLOAT_EQ(p, 87.0f);
+    float mhz = 0;
+    EXPECT_FALSE(Aida64::PickCpuClock(s, mhz));
+    ASSERT_TRUE(Aida64::PickCpuClock(Aida64::Parse("<sys><id>SCPUCLK</id><label>CPU Clock</label><value>5225</value></sys>"), mhz));
+    EXPECT_FLOAT_EQ(mhz, 5225.0f);
+    EXPECT_FLOAT_EQ(*CpuSpeedMHz(4700.0, 115.0), 5405.0f);
+    EXPECT_FALSE(CpuSpeedMHz(0.0, 100.0).has_value());
+    EXPECT_FALSE(CpuSpeedMHz(4700.0, 0.0).has_value());
+}
