@@ -60,9 +60,23 @@ void DeviceManager::DetectDevices() {
     candidates.push_back(std::make_unique<CorsairCommanderCoreXT>());
     candidates.push_back(std::make_unique<RyujinLCDController>());
 
+    // The board's onboard LEDs are a second device of the IT5711, so they can
+    // have their own colour and brightness.
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        if (auto* mb = dynamic_cast<GigabyteIT5711*>(candidates[i].get())) {
+            if (!mb->Detect()) {
+                candidates.erase(candidates.begin() + static_cast<long>(i));
+                break;
+            }
+            candidates.insert(candidates.begin() + static_cast<long>(i) + 1,
+                              std::make_unique<GigabyteIT5711Onboard>(mb->Onboard(), mb->IsSimulated()));
+            break;
+        }
+    }
+
     int simulated = 0;
     for (auto& device : candidates) {
-        if (!device->Detect()) continue;
+        if (!dynamic_cast<GigabyteIT5711*>(device.get()) && !device->Detect()) continue;
         if (device->IsSimulated()) ++simulated;
 
         auto it = previous.find(device->GetName());

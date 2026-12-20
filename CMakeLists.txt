@@ -211,6 +211,7 @@ if(BUILD_TESTS)
         tests/test_ram_scan.cpp
         tests/test_ene_controller.cpp
         tests/test_ram_lighting.cpp
+        tests/test_ryujin.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core

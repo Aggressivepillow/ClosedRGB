@@ -26,7 +26,7 @@ TEST(DeviceManagerTest, RegistersOwnerHardware) {
 
 #ifndef HAVE_HIDAPI
     // Without hidapi the USB devices cannot be probed, so they are simulated.
-    ASSERT_EQ(mgr.GetDevices().size(), 7u);
+    ASSERT_EQ(mgr.GetDevices().size(), 8u);
     EXPECT_TRUE(HasDevice(mgr, "X870E AORUS PRO X3D ICE", "Motherboard"));
     EXPECT_TRUE(HasDevice(mgr, "Corsair Commander Core XT", "Cooler"));
     for (const auto& d : mgr.GetDevices()) {
@@ -35,7 +35,7 @@ TEST(DeviceManagerTest, RegistersOwnerHardware) {
 #else
     // With hidapi, USB devices appear only if they are plugged in.
     EXPECT_GE(mgr.GetDevices().size(), 5u);
-    EXPECT_LE(mgr.GetDevices().size(), 7u);
+    EXPECT_LE(mgr.GetDevices().size(), 8u);
 #endif
 }
 
