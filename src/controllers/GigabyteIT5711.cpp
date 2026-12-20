@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later.
 
 #include "controllers/GigabyteIT5711.h"
+
+#include <chrono>
+#include <thread>
 #include "controllers/HidProbe.h"
 #include "HardwareOutput.h"
 #include "Logger.h"
@@ -112,12 +115,19 @@ bool GigabyteIT5711::OpenLocked() {
     }
 
     // Take the lights back from Windows Dynamic Lighting and the audio-sync
-    // mode, as OpenRGB does. Neither changes any colour by itself. Unlike
-    // OpenRGB there is no reset of all zones: the headers are left alone.
+    // mode, as OpenRGB does. Neither changes any colour by itself.
     if (info.supportFlags & Fusion2::kSupportsLampArray) {
         t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdLampArray, 0));
     }
     t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdBeat, 0));
+
+    // Switch the addressable strips to direct (per-LED) mode, as OpenRGB does
+    // before every direct write. After a cold boot with no Gigabyte software
+    // the strips run their built-in rainbow and ignore direct colours. This
+    // only changes the live mode (nothing is saved to flash) and does not
+    // touch the 12 V LED_C header, which is not an addressable strip.
+    t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdStripMode, Fusion2::kDirectModeAllStrips));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
     transport_ = std::move(t);
     status_.live = true;
