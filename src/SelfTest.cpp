@@ -7,6 +7,7 @@
 #include "Logger.h"
 #include "Profile.h"
 #include "controllers/CorsairCommanderCoreXT.h"
+#include "controllers/GigabyteIT5711.h"
 
 #include <chrono>
 #include <filesystem>
@@ -182,17 +183,68 @@ void CorsairChecks(Report& r, DeviceManager& mgr, bool live) {
     r.Expect("Returns to hardware mode when output is turned off", !st.live);
 }
 
+void GigabyteChecks(Report& r, DeviceManager& mgr, bool live) {
+    GigabyteIT5711* mb = nullptr;
+    int index = -1;
+    const auto& devices = mgr.GetDevices();
+    for (size_t i = 0; i < devices.size(); ++i) {
+        if (auto* g = dynamic_cast<GigabyteIT5711*>(devices[i].get())) {
+            mb = g;
+            index = static_cast<int>(i);
+        }
+    }
+    if (!mb) {
+        r.Add("Gigabyte IT5711 detected", live ? Result::Fail : Result::Skip, "not found on USB");
+        return;
+    }
+    if (mb->IsSimulated()) {
+        r.Add("Gigabyte IT5711 detected", Result::Skip, "built without hidapi (simulated)");
+        return;
+    }
+    r.Add("Gigabyte IT5711 detected", Result::Pass);
+    if (!live) {
+        r.Add("Gigabyte IT5711 hardware checks", Result::Skip, "run with --live to drive the board");
+        return;
+    }
+
+    // Visual: the I/O cover and chipset light go red, green, blue, white.
+    HardwareOutput::SetEnabled(true);
+    mgr.SetColor(index, 255, 0, 0);
+    const bool opened = WaitFor([&] { return mb->GetStatus().live || !mb->GetStatus().lastError.empty(); },
+                                std::chrono::seconds(3));
+    auto st = mb->GetStatus();
+    r.Expect("Motherboard controller answers", opened && st.live,
+             st.live ? st.productName + ", firmware " + st.firmware : st.lastError);
+    if (!st.live) {
+        HardwareOutput::SetEnabled(false);
+        return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    const Color seq[] = {Color(0, 255, 0), Color(0, 0, 255), Color(255, 255, 255)};
+    for (const Color& c : seq) {
+        mgr.SetColor(index, c.r, c.g, c.b);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    }
+    st = mb->GetStatus();
+    r.Expect("Motherboard accepted all 4 colours", st.live && st.colorsSent >= 4 &&
+                                                      st.lastColor == Color(255, 255, 255).ToHex(),
+             std::to_string(st.colorsSent) + " sent" + (st.lastError.empty() ? "" : "; " + st.lastError));
+    HardwareOutput::SetEnabled(false);
+    mb->Tick();
+}
+
 } // namespace
 
 int RunSelfTest(bool live, std::ostream& out, const std::string& reportPath) {
     Report r;
-    out << "Running self-test" << (live ? " (LIVE: the Commander Core XT will flash red, green, blue, white)"
+    out << "Running self-test" << (live ? " (LIVE: the pump lights, then the motherboard I/O cover and chipset light, will flash red, green, blue, white)"
                                         : " (dry run)") << "...\n";
 
     DeviceManager mgr;
     mgr.DetectDevices();
     SoftwareChecks(r, mgr);
     CorsairChecks(r, mgr, live);
+    GigabyteChecks(r, mgr, live);
 
     const std::string text = r.Text();
     out << "\n" << text;

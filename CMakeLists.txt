@@ -183,6 +183,7 @@ if(BUILD_TESTS)
         tests/test_effectengine.cpp
         tests/test_profile.cpp
         tests/test_commander_core_xt.cpp
+        tests/test_gigabyte_it5711.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core

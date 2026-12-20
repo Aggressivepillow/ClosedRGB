@@ -10,6 +10,20 @@ These will be refined once real device IDs and testing are available.
   Source: `Controllers/GigabyteRGBFusion2USBController/`
 - Alphacool GPU blocks on 3-pin 5V ARGB headers are just additional zones on the motherboard controller.
 - Requires PawnIO + Administrator on Windows for SMBus.
+- **Implemented (USB, IT5711 048D:5711)**, ported from OpenRGB:
+  - Interface 0, usage page `0xFF89`, usage `0xCC`. All packets are 64-byte HID *feature*
+    reports starting with report id `0xCC`. No admin rights or PawnIO needed.
+  - Open: `CC 60` then read the feature report (product, firmware at [4..7], support flags
+    at [11], product string at [12..39]). If flag `0x02` is set, `CC 48 00` turns off Windows
+    Dynamic Lighting control. `CC 31 00` turns off audio sync.
+  - Colour: one effect packet per zone, header `0x20+idx` (idx 0-7) or `0x90+idx-8`
+    (idx 8-10), zone mask `1<<idx` at [2..5], effect 1 (static) at [11], brightness at [12],
+    colour as B,G,R at [14..16]. Then `CC 28 <mask LE32>` applies those zones only.
+  - X870E AORUS PRO X3D ICE (OpenRGB layout 11): D_LED1-3 = idx 5-7 (ARGB headers),
+    LED_C = idx 4 (12 V header), I/O Cover = idx 9, Chipset Accent = idx 10.
+  - ClosedRGB writes **only idx 9 and 10**. It never sends the zone reset (`CC 20..27`,
+    `CC 90..92`), ARGB per-LED packets, LED counts (`CC 34`), calibration (`CC 33`) or the
+    flash save (`CC 5E`), so the headers keep whatever they were showing.
 
 ## G.Skill Trident Z Royal DDR5 (ENE)
 - SMBus DRAM controller (ENE family).

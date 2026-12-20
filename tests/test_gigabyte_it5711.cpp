@@ -1,0 +1,233 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include "HardwareOutput.h"
+#include "controllers/Fusion2Protocol.h"
+#include "controllers/GigabyteIT5711.h"
+
+namespace F2 = Fusion2;
+
+// ---------------------------------------------------------------------------
+// Fake IT5711: records feature reports and answers the info request.
+// ---------------------------------------------------------------------------
+struct FakeIt5711State {
+    std::vector<std::vector<uint8_t>> sent;
+    int opens = 0;
+    bool failWrites = false;
+    bool answerInfo = true;
+    uint8_t supportFlags = F2::kSupportsLampArray;
+};
+
+static std::vector<uint8_t> InfoReply(uint8_t flags) {
+    std::vector<uint8_t> r(F2::kPacketSize, 0);
+    r[0] = F2::kReportId;
+    r[1] = 0x01;
+    r[4] = 3; r[5] = 5; r[6] = 0; r[7] = 4;  // firmware 3.5.0.4
+    r[11] = flags;
+    const char name[] = "IT5711-GIGABYTE V3.5.0.4";
+    for (size_t i = 0; i + 1 < sizeof(name); ++i) r[12 + i] = static_cast<uint8_t>(name[i]);
+    r[56] = 0x00; r[57] = 0xC0; r[58] = 0x11; r[59] = 0x57;  // chip id 0x5711C000
+    return r;
+}
+
+class FakeIt5711 : public HidTransport {
+public:
+    explicit FakeIt5711(std::shared_ptr<FakeIt5711State> st) : st_(std::move(st)) {}
+    bool Write(const std::vector<uint8_t>&) override {
+        ADD_FAILURE() << "IT5711 must only receive feature reports";
+        return false;
+    }
+    int Read(std::vector<uint8_t>& out, size_t, int) override {
+        out.clear();
+        return 0;
+    }
+    bool SendFeature(const std::vector<uint8_t>& p) override {
+        if (st_->failWrites) return false;
+        EXPECT_EQ(p.size(), F2::kPacketSize);
+        EXPECT_EQ(p[0], F2::kReportId);
+        st_->sent.push_back(p);
+        return true;
+    }
+    int GetFeature(uint8_t id, std::vector<uint8_t>& out, size_t maxLen) override {
+        EXPECT_EQ(id, F2::kReportId);
+        EXPECT_GE(maxLen, F2::kPacketSize);
+        if (!st_->answerInfo || st_->sent.empty() || st_->sent.back()[1] != F2::kCmdGetInfo) {
+            out.clear();
+            return -1;
+        }
+        out = InfoReply(st_->supportFlags);
+        return static_cast<int>(out.size());
+    }
+
+private:
+    std::shared_ptr<FakeIt5711State> st_;
+};
+
+static GigabyteIT5711::TransportFactory FactoryFor(std::shared_ptr<FakeIt5711State> st) {
+    return [st] {
+        ++st->opens;
+        return std::make_unique<FakeIt5711>(st);
+    };
+}
+
+// Header bytes a packet may legally carry: info, lamp array, beat, apply and
+// the effect headers of the onboard zones. Anything else (0x20-0x27 resets,
+// ARGB header packets 0x58/0x59/0x62-0x65, flash save 0x5E, calibration 0x33,
+// LED counts 0x34) must never be sent.
+static bool AllowedHeader(uint8_t h) {
+    if (h == F2::kCmdGetInfo || h == F2::kCmdLampArray || h == F2::kCmdBeat || h == F2::kCmdApply)
+        return true;
+    for (const auto& z : F2::OnboardZones()) {
+        if (h == 0x90 + (z.ledIndex - 8)) return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// Protocol
+// ---------------------------------------------------------------------------
+TEST(Fusion2Protocol, StaticEffectLayoutMatchesOpenRGB) {
+    auto p = F2::BuildStaticEffect(9, Color(0x11, 0x22, 0x33));
+    ASSERT_EQ(p.size(), F2::kPacketSize);
+    EXPECT_EQ(p[0], 0xCC);
+    EXPECT_EQ(p[1], 0x91);                       // LED10 -> 0x90 + 1
+    EXPECT_EQ(p[2], 0x00); EXPECT_EQ(p[3], 0x02);  // zone mask 1 << 9, little endian
+    EXPECT_EQ(p[4], 0x00); EXPECT_EQ(p[5], 0x00);
+    EXPECT_EQ(p[11], F2::kEffectStatic);
+    EXPECT_EQ(p[12], 0xFF);                      // max brightness
+    EXPECT_EQ(p[14], 0x33); EXPECT_EQ(p[15], 0x22); EXPECT_EQ(p[16], 0x11);  // B, G, R
+    for (size_t i = 17; i < p.size(); ++i) EXPECT_EQ(p[i], 0) << "byte " << i;
+
+    auto low = F2::BuildStaticEffect(4, Color(1, 2, 3));
+    EXPECT_EQ(low[1], 0x24);
+    EXPECT_EQ(low[2], 0x10);
+    EXPECT_TRUE(F2::BuildStaticEffect(11, Color()).empty());
+    EXPECT_TRUE(F2::BuildStaticEffect(-1, Color()).empty());
+}
+
+TEST(Fusion2Protocol, ApplyAndCommands) {
+    auto a = F2::BuildApply(0x0600);
+    EXPECT_EQ(a[0], 0xCC); EXPECT_EQ(a[1], 0x28);
+    EXPECT_EQ(a[2], 0x00); EXPECT_EQ(a[3], 0x06); EXPECT_EQ(a[4], 0x00); EXPECT_EQ(a[5], 0x00);
+    auto c = F2::BuildCommand(0x60);
+    EXPECT_EQ(c.size(), 64u); EXPECT_EQ(c[1], 0x60); EXPECT_EQ(c[2], 0);
+}
+
+TEST(Fusion2Protocol, OnboardZonesAreNotHeaders) {
+    // I/O cover (LED10) and chipset accent (LED11) only.
+    EXPECT_EQ(F2::ZoneMask(F2::OnboardZones()), (1u << 9) | (1u << 10));
+}
+
+TEST(Fusion2Protocol, ParsesInfo) {
+    F2::Info info;
+    ASSERT_TRUE(F2::ParseInfo(InfoReply(0x02), info));
+    EXPECT_EQ(info.firmware, "3.5.0.4");
+    EXPECT_EQ(info.productName, "IT5711-GIGABYTE V3.5.0.4");
+    EXPECT_EQ(info.supportFlags, 0x02);
+    EXPECT_EQ(info.chipId, 0x5711C000u);
+    EXPECT_FALSE(F2::ParseInfo(std::vector<uint8_t>(10, 0xCC), info));
+    auto wrongId = InfoReply(0);
+    wrongId[0] = 0x01;
+    EXPECT_FALSE(F2::ParseInfo(wrongId, info));
+}
+
+// ---------------------------------------------------------------------------
+// Device
+// ---------------------------------------------------------------------------
+TEST(GigabyteIT5711Device, DryRunNeverOpensDevice) {
+    HardwareOutput::SetEnabled(false);
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        dev.SetColor(255, 0, 0);
+        dev.Tick();
+    }
+    EXPECT_EQ(st->opens, 0);
+    EXPECT_TRUE(st->sent.empty());
+}
+
+TEST(GigabyteIT5711Device, LiveSendsOnboardColorOnlyAndNeverTouchesHeaders) {
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(10, 20, 30);
+        auto status = dev.GetStatus();
+        EXPECT_TRUE(status.live);
+        EXPECT_EQ(status.firmware, "3.5.0.4");
+        EXPECT_EQ(status.colorsSent, 1);
+        EXPECT_EQ(status.lastColor, Color(10, 20, 30).ToHex());
+        HardwareOutput::SetEnabled(false);
+        dev.Tick();
+        EXPECT_FALSE(dev.GetStatus().live);
+    }
+    HardwareOutput::SetEnabled(false);
+
+    ASSERT_GE(st->sent.size(), 6u);
+    EXPECT_EQ(st->sent[0][1], F2::kCmdGetInfo);
+    EXPECT_EQ(st->sent[1][1], F2::kCmdLampArray);
+    EXPECT_EQ(st->sent[1][2], 0);
+    EXPECT_EQ(st->sent[2][1], F2::kCmdBeat);
+    EXPECT_EQ(st->sent[2][2], 0);
+    EXPECT_EQ(st->sent[3][1], 0x91);
+    EXPECT_EQ(st->sent[4][1], 0x92);
+    EXPECT_EQ(st->sent[3][16], 10);  // red
+    EXPECT_EQ(st->sent[3][15], 20);  // green
+    EXPECT_EQ(st->sent[3][14], 30);  // blue
+    EXPECT_EQ(st->sent[5][1], F2::kCmdApply);
+    EXPECT_EQ(st->sent[5][3], 0x06);  // applies LED10 + LED11 only
+    for (const auto& p : st->sent) EXPECT_TRUE(AllowedHeader(p[1])) << "header " << int(p[1]);
+}
+
+TEST(GigabyteIT5711Device, SkipsLampArrayWhenUnsupportedAndDedupesColors) {
+    auto st = std::make_shared<FakeIt5711State>();
+    st->supportFlags = 0;
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(1, 2, 3);
+        const size_t after = st->sent.size();
+        dev.SetColor(1, 2, 3);  // same colour: nothing new sent
+        dev.Tick();
+        EXPECT_EQ(st->sent.size(), after);
+        HardwareOutput::SetEnabled(false);
+    }
+    for (const auto& p : st->sent) EXPECT_NE(p[1], F2::kCmdLampArray);
+}
+
+TEST(GigabyteIT5711Device, ThrottledColorIsFlushedLater) {
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(255, 0, 0);
+        dev.SetColor(0, 0, 255);  // within the throttle window
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        EXPECT_EQ(dev.GetStatus().lastColor, Color(0, 0, 255).ToHex());
+        HardwareOutput::SetEnabled(false);
+    }
+}
+
+TEST(GigabyteIT5711Device, NoInfoReplyMeansNoColorWrites) {
+    auto st = std::make_shared<FakeIt5711State>();
+    st->answerInfo = false;
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(255, 0, 0);
+        auto status = dev.GetStatus();
+        EXPECT_FALSE(status.live);
+        EXPECT_FALSE(status.lastError.empty());
+        HardwareOutput::SetEnabled(false);
+    }
+    ASSERT_EQ(st->sent.size(), 1u);
+    EXPECT_EQ(st->sent[0][1], F2::kCmdGetInfo);
+}

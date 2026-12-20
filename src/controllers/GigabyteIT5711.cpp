@@ -1,43 +1,193 @@
+// Gigabyte IT5711 (RGB Fusion 2 USB) lighting.
+// Protocol ported from OpenRGB's GigabyteRGBFusion2USBController,
+// SPDX-License-Identifier: GPL-2.0-or-later.
+
 #include "controllers/GigabyteIT5711.h"
 #include "controllers/HidProbe.h"
+#include "HardwareOutput.h"
 #include "Logger.h"
+
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+namespace {
+constexpr auto kMinSendInterval = 33ms;  // ~30 updates per second at most
+constexpr auto kReopenDelay = 5s;        // after a failed open
+constexpr auto kTickInterval = 100ms;
+}
 
 GigabyteIT5711::GigabyteIT5711() = default;
 
+GigabyteIT5711::GigabyteIT5711(TransportFactory factory) : factory_(std::move(factory)) {}
+
+GigabyteIT5711::~GigabyteIT5711() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stop_ = true;
+    }
+    cv_.notify_all();
+    if (thread_.joinable()) thread_.join();
+    std::lock_guard<std::mutex> lock(mutex_);
+    CloseLocked();
+}
+
 bool GigabyteIT5711::Detect() {
-    switch (ProbeHid(VID, PID)) {
-        case HidPresence::Found:
-            connected_ = true;
-            simulated_ = false;
-            LOG_INFO("Gigabyte IT5711 found (048D:5711). "
-                     "Protocol not implemented yet: no data is sent to it.");
-            return true;
-        case HidPresence::NotFound:
-            connected_ = false;
-            LOG_INFO("Gigabyte IT5711 not found");
-            return false;
-        case HidPresence::Unavailable:
-        default:
-            connected_ = true;
-            simulated_ = true;
-            LOG_WARN("Gigabyte IT5711: built without hidapi, using a simulated device");
-            return true;
+    if (factory_) {
+        connected_ = true;
+        simulated_ = false;
+    } else {
+        switch (ProbeHid(VID, PID)) {
+            case HidPresence::Found: {
+                const std::string path = FindHidPath(VID, PID, Fusion2::kInterface,
+                                                     Fusion2::kUsagePage, Fusion2::kUsage);
+                if (path.empty()) {
+                    LOG_WARN("Gigabyte IT5711 found, but not its lighting interface");
+                    connected_ = false;
+                    return false;
+                }
+                factory_ = [path] { return OpenHidTransport(path); };
+                connected_ = true;
+                simulated_ = false;
+                LOG_INFO("Gigabyte IT5711 found (048D:5711). Nothing is sent until hardware "
+                         "output is on.");
+                break;
+            }
+            case HidPresence::NotFound:
+                connected_ = false;
+                LOG_INFO("Gigabyte IT5711 not found");
+                return false;
+            case HidPresence::Unavailable:
+            default:
+                connected_ = true;
+                simulated_ = true;
+                LOG_WARN("Gigabyte IT5711: built without hidapi, using a simulated device");
+                return true;
+        }
+    }
+    if (!thread_.joinable()) {
+        thread_ = std::thread(&GigabyteIT5711::ThreadMain, this);
+    }
+    return true;
+}
+
+bool GigabyteIT5711::OpenLocked() {
+    if (transport_) return true;
+    if (!factory_) return false;
+    const auto now = Clock::now();
+    if (lastOpenAttempt_ != Clock::time_point{} && now - lastOpenAttempt_ < kReopenDelay) return false;
+    lastOpenAttempt_ = now;
+
+    auto t = factory_();
+    if (!t) {
+        status_.lastError = "could not open the device (is another RGB app using it?)";
+        LOG_ERROR("Gigabyte IT5711: " << status_.lastError);
+        return false;
+    }
+
+    // Read the controller info, as RGB Fusion and OpenRGB do first.
+    std::vector<uint8_t> reply;
+    Fusion2::Info info;
+    if (!t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdGetInfo)) ||
+        t->GetFeature(Fusion2::kReportId, reply, Fusion2::kPacketSize) <
+            static_cast<int>(Fusion2::kPacketSize) ||
+        !Fusion2::ParseInfo(reply, info)) {
+        status_.lastError = "the controller did not answer the info request";
+        LOG_ERROR("Gigabyte IT5711: " << status_.lastError);
+        return false;
+    }
+
+    // Take the lights back from Windows Dynamic Lighting and the audio-sync
+    // mode, as OpenRGB does. Neither changes any colour by itself. Unlike
+    // OpenRGB there is no reset of all zones: the headers are left alone.
+    if (info.supportFlags & Fusion2::kSupportsLampArray) {
+        t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdLampArray, 0));
+    }
+    t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdBeat, 0));
+
+    transport_ = std::move(t);
+    status_.live = true;
+    status_.firmware = info.firmware;
+    status_.productName = info.productName;
+    status_.lastError.clear();
+    LOG_INFO("Gigabyte IT5711 " << info.productName << " firmware " << info.firmware
+                                << " ready (onboard lighting only)");
+    return true;
+}
+
+void GigabyteIT5711::CloseLocked() {
+    // The board keeps showing the last colour; nothing needs restoring.
+    transport_.reset();
+    status_.live = false;
+}
+
+bool GigabyteIT5711::SendColorLocked(const Color& c) {
+    const auto& zones = Fusion2::OnboardZones();
+    for (const auto& z : zones) {
+        if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, c))) return false;
+    }
+    return transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)));
+}
+
+void GigabyteIT5711::Tick() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!connected_ || simulated_) return;
+    if (!HardwareOutput::Enabled()) {
+        if (transport_) CloseLocked();
+        return;
+    }
+    if (!havePending_ || !pendingDirty_) return;
+    if (Clock::now() - lastSend_ < kMinSendInterval) return;
+    if (!OpenLocked()) return;
+
+    lastSend_ = Clock::now();
+    if (SendColorLocked(pending_)) {
+        pendingDirty_ = false;
+        status_.colorsSent += 1;
+        status_.lastColor = pending_.ToHex();
+    } else {
+        status_.lastError = "write to the controller failed";
+        LOG_ERROR("Gigabyte IT5711: " << status_.lastError << "; will reconnect");
+        CloseLocked();  // pendingDirty_ stays set, so it is retried after reopening
+    }
+}
+
+void GigabyteIT5711::ThreadMain() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    while (!stop_) {
+        cv_.wait_for(lock, kTickInterval, [this] { return stop_; });
+        if (stop_) break;
+        lock.unlock();
+        Tick();
+        lock.lock();
     }
 }
 
 void GigabyteIT5711::SetColor(uint8_t r, uint8_t g, uint8_t b) {
     if (!connected_) return;
-    LOG_DEBUG("IT5711 set color " << (int)r << "," << (int)g << "," << (int)b);
-    // TODO: Send HID report for onboard LEDs / ARGB headers
-    // (port from OpenRGB GigabyteRGBFusion2USBController)
+    const Color c(r, g, b);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (havePending_ && pending_ == c) return;
+        pending_ = c;
+        havePending_ = true;
+        pendingDirty_ = true;
+    }
+    if (!HardwareOutput::Enabled() || simulated_) {
+        LOG_DEBUG("IT5711 (dry run) color " << c.ToHex());
+        return;
+    }
+    Tick();
 }
 
 void GigabyteIT5711::SetMode(const std::string& mode) {
-    if (!connected_) return;
-    LOG_DEBUG("IT5711 set mode: " << mode);
+    LOG_DEBUG("IT5711 set mode: " << mode << " (only Direct is supported)");
 }
 
 void GigabyteIT5711::SetEffect(const Effect& effect) {
-    if (!connected_) return;
-    LOG_DEBUG("IT5711 set effect: " << effect.name);
+    LOG_DEBUG("IT5711 set effect: " << effect.name << " (effects run in software)");
+}
+
+GigabyteIT5711::Status GigabyteIT5711::GetStatus() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return status_;
 }

@@ -12,6 +12,7 @@
 #include "SelfTest.h"
 #include "HardwareOutput.h"
 #include "controllers/CorsairCommanderCoreXT.h"
+#include "controllers/GigabyteIT5711.h"
 #include "controllers/RyujinLCDController.h"
 
 namespace {
@@ -273,7 +274,20 @@ int main(int argc, char** argv) {
                         if (!st.lastError.empty()) std::cout << "  Last error: " << st.lastError << "\n";
                     }
                 }
-                if (!any) std::cout << "No Commander Core XT detected.\n";
+                for (const auto& d : manager.GetDevices()) {
+                    if (auto* g = dynamic_cast<GigabyteIT5711*>(d.get())) {
+                        any = true;
+                        auto st = g->GetStatus();
+                        std::cout << g->GetName() << ": "
+                                  << (g->IsSimulated() ? "simulated"
+                                      : st.live ? "live " + st.productName + " firmware " + st.firmware +
+                                                      " (onboard lights only)"
+                                      : "not live") << "\n";
+                        if (!st.lastColor.empty()) std::cout << "  Last colour: " << st.lastColor << "\n";
+                        if (!st.lastError.empty()) std::cout << "  Last error: " << st.lastError << "\n";
+                    }
+                }
+                if (!any) std::cout << "No Commander Core XT or Gigabyte IT5711 detected.\n";
             }
             else if (cmd == "effect") CmdEffect(manager, t);
             else if (cmd == "profile") CmdProfile(manager, t);
