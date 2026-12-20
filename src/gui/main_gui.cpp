@@ -39,6 +39,9 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <algorithm>
+#include <cfloat>
+#include <utility>
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -67,7 +70,7 @@ static float LoadUiScale() {
             if (v >= 0.75f && v <= 3.0f) return v;
         }
     }
-    return 2.0f;  // owner: "scale way up"
+    return 2.0f;  // owner: "scale way up"; confirmed "ui size good"
 }
 
 static void SaveUiScale(float scale) {
@@ -75,7 +78,9 @@ static void SaveUiScale(float scale) {
     out << "scale=" << scale << "\n";
 }
 
-// Font and spacing for `scale` (1.0 = 16 px text). Uses the system's UI font
+static ImFont* g_titleFont = nullptr;  // 1.45x the body text, for headings
+
+// Fonts and spacing for `scale` (1.0 = 16 px text). Uses the system's UI font
 // when it is there, else ImGui's built-in one. Call between frames.
 static void ApplyUiScale(float scale, bool rebuildTexture) {
     ImGuiIO& io = ImGui::GetIO();
@@ -87,20 +92,30 @@ static void ApplyUiScale(float scale, bool rebuildTexture) {
 #endif
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     };
-    ImFont* font = nullptr;
-    for (const char* path : candidates) {
-        std::error_code ec;
-        if (std::filesystem::exists(path, ec)) {
-            font = io.Fonts->AddFontFromFileTTF(path, px);
-            if (font) break;
+    const char* titleCandidates[] = {
+#ifdef _WIN32
+        "C:\\Windows\\Fonts\\segoeuib.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+#endif
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    };
+    auto load = [&io](const char* const* paths, size_t n, float size) -> ImFont* {
+        for (size_t i = 0; i < n; ++i) {
+            std::error_code ec;
+            if (std::filesystem::exists(paths[i], ec)) {
+                if (ImFont* f = io.Fonts->AddFontFromFileTTF(paths[i], size)) return f;
+            }
         }
-    }
-    if (!font) {
         ImFontConfig cfg;
-        cfg.SizePixels = px;
-        io.Fonts->AddFontDefault(&cfg);
-    }
+        cfg.SizePixels = size;
+        return io.Fonts->AddFontDefault(&cfg);
+    };
+    load(candidates, sizeof(candidates) / sizeof(candidates[0]), px);  // first font = default
+    g_titleFont = load(titleCandidates, sizeof(titleCandidates) / sizeof(titleCandidates[0]), px * 1.45f);
+
     ImGui::GetStyle() = ImGuiStyle();
+    ThemeManager::ApplyShape();
     ThemeManager::ApplyToImGui();
     ImGui::GetStyle().ScaleAllSizes(scale);
     if (rebuildTexture) {
@@ -108,6 +123,92 @@ static void ApplyUiScale(float scale, bool rebuildTexture) {
         ImGui_ImplOpenGL3_CreateFontsTexture();
     }
 }
+
+// ---- Small drawing helpers ------------------------------------------------
+
+static void Heading(const char* text) {
+    ImGui::PushFont(g_titleFont);
+    ImGui::TextUnformatted(text);
+    ImGui::PopFont();
+}
+
+static void Muted(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ThemeManager::Muted());
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
+// A coloured dot, vertically centred on the current text line.
+static void Dot(const ImVec4& col) {
+    const float h = ImGui::GetTextLineHeight();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + h * 0.35f, p.y + h * 0.5f), h * 0.28f,
+                                                ImGui::GetColorU32(col));
+    ImGui::Dummy(ImVec2(h * 0.7f, h));
+    ImGui::SameLine(0, h * 0.2f);
+}
+
+// Label on the left, control filling the rest of the row.
+static void Row(const char* label, float labelWidth) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(labelWidth);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+static bool SliderPercent(const char* id, float* v01) {
+    float p = *v01 * 100.0f;
+    if (ImGui::SliderFloat(id, &p, 0.0f, 100.0f, "%.0f%%")) {
+        *v01 = p / 100.0f;
+        return true;
+    }
+    return false;
+}
+
+static ImU32 ToU32(const Color& c) { return IM_COL32(c.r, c.g, c.b, 255); }
+
+// What the GUI knows about who is driving a device right now.
+struct DevState {
+    std::string text;
+    ImVec4 colour;
+};
+
+static DevState StateOf(RGBDevice* d) {
+    const DevState byStartup{"Run by the startup copy", ThemeManager::AccentSoft()};
+    if (auto* mb = dynamic_cast<GigabyteIT5711*>(d)) {
+        if (mb->IsSimulated()) return {"Simulated", ThemeManager::Muted()};
+        const auto st = mb->GetStatus();
+        if (st.live) return {"Live from this window", ThemeManager::Good()};
+        if (HardwareOutput::Enabled()) return {"Connecting...", ThemeManager::Warn()};
+        return byStartup;
+    }
+    if (auto* xt = dynamic_cast<CorsairCommanderCoreXT*>(d)) {
+        if (xt->IsSimulated()) return {"Simulated", ThemeManager::Muted()};
+        const auto st = xt->GetStatus();
+        if (st.safetyTripped) return {"Safety stop", ThemeManager::Bad()};
+        if (st.live) return {"Live from this window", ThemeManager::Good()};
+        if (HardwareOutput::Enabled()) return {"Connecting...", ThemeManager::Warn()};
+        return byStartup;
+    }
+    if (dynamic_cast<RyujinLCDController*>(d)) return {"Screen run by the startup copy", ThemeManager::AccentSoft()};
+    if (d->GetType() == "DRAM") return byStartup;  // the GUI runs without admin, so RAM stays with the startup copy
+    if (d->IsSimulated()) return {"Simulated", ThemeManager::Muted()};
+    if (HardwareOutput::Enabled()) return {"Live from this window", ThemeManager::Good()};
+    return byStartup;
+}
+
+// The owner's lighting colours, offered as one-click swatches.
+struct Swatch {
+    const char* name;
+    Color colour;
+};
+static const Swatch kSwatches[] = {
+    {"Purple #8000FF", Color(0x80, 0x00, 0xFF)},
+    {"White", Color(0xFF, 0xFF, 0xFF)},
+    {"Baby blue #89CFF0", Color(0x89, 0xCF, 0xF0)},
+    {"Turquoise #40E0D0", Color(0x40, 0xE0, 0xD0)},
+    {"Off", Color(0, 0, 0)},
+};
 
 int main(int, char**) {
     Platform::Initialize();
@@ -133,8 +234,8 @@ int main(int, char**) {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.IniFilename = nullptr;  // the layout is fixed; don't litter imgui.ini
 
-    ThemeManager::ApplyToImGui();
     TrayManager::Init();
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
@@ -165,7 +266,13 @@ int main(int, char**) {
     leaveScreenToStartupCopy();
     auto hostSensors = HostSensors::Open();
     int screenModeIndex = static_cast<int>(RyujinLCDController::ConfiguredScreenMode());
+
     std::string statusLine;
+    double statusUntil = 0.0;
+    auto setStatus = [&](const std::string& s) {
+        statusLine = s;
+        statusUntil = glfwGetTime() + 8.0;
+    };
 
     SyncManager sync;
     StubAudioSource audioStub;
@@ -178,10 +285,11 @@ int main(int, char**) {
         manager.LoadAndApplyProfile(Config::ProfilePath(lastProfile, true));
     }
 
-    float globalColor[3] = {0.72f, 0.55f, 0.85f};
-    int selected = -1;
-    std::set<int> multiSelected;
-    bool applyToSelectedOnly = false;
+    float globalColor[3] = {0x80 / 255.0f, 0.0f, 1.0f};
+    float deviceColor[3] = {0x80 / 255.0f, 0.0f, 1.0f};
+    int selected = -1;        // -1 = "All devices"
+    int colourFor = -2;       // device whose colour is loaded into deviceColor
+    std::set<int> multiSelected;  // sync-group members
     bool autoUpdateEffects = true;
     bool loadLastOnStartup = !lastProfile.empty();
     bool darkTheme = true;
@@ -220,7 +328,6 @@ int main(int, char**) {
     auto rogVariants = ScreenLayoutManager::GetROGVariants();
     int currentROGVariant = 0;
 
-
     int positionIndex = 0;
     const char* positions[] = {"Front", "Rear", "Left", "Right", "Top", "Bottom", "Center"};
 
@@ -237,9 +344,11 @@ int main(int, char**) {
         Metric::LiquidTemp, Metric::PumpRpm, Metric::Fps
     };
 
-    bool showLog = false;
-
-    HotkeyManager::Register("F1", [&]() { showLog = !showLog; });
+    auto forEachLcd = [&manager](auto&& fn) {
+        for (const auto& d : manager.GetDevices()) {
+            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) fn(*lcd);
+        }
+    };
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -250,13 +359,14 @@ int main(int, char**) {
             SaveUiScale(uiScale);
         }
 
-        if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
-            HotkeyManager::Process("F1");
-        }
-
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const auto& devices = manager.GetDevices();
+        const float labelW = 150.0f * uiScale;
+        if (selected >= static_cast<int>(devices.size())) selected = -1;
 
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(io.DisplaySize);
@@ -264,539 +374,652 @@ int main(int, char**) {
             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
-        ImGui::Text("ClosedRGB");
-        ImGui::SameLine();
-        if (ImGui::Button("Rescan")) {
-            manager.DetectDevices();
-            leaveScreenToStartupCopy();
-            selected = -1;
-            multiSelected.clear();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(darkTheme ? "Light Theme" : "Dark Theme")) {
-            darkTheme = !darkTheme;
-            ThemeManager::SetTheme(darkTheme ? Theme::Dark : Theme::Light);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Minimize to Tray")) {
-            TrayManager::MinimizeToTray();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(showLog ? "Hide Log" : "Show Log")) {
-            showLog = !showLog;
-        }
-        ImGui::SameLine();
+        // ---- Top bar: name, who is driving the lights, rescan -------------
+        ImGui::PushFont(g_titleFont);
+        ImGui::TextColored(ThemeManager::Accent(), "Closed");
+        ImGui::SameLine(0, 0);
+        ImGui::TextColored(ThemeManager::AccentSoft(), "RGB");
+        ImGui::PopFont();
+        ImGui::SameLine(0, 24 * uiScale);
         {
-            static const float kSizes[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f};
-            char label[16];
-            std::snprintf(label, sizeof(label), "%d%%", static_cast<int>(uiScale * 100 + 0.5f));
-            ImGui::SetNextItemWidth(110 * uiScale);
-            if (ImGui::BeginCombo("UI size", label)) {
-                for (float v : kSizes) {
-                    char item[16];
-                    std::snprintf(item, sizeof(item), "%d%%", static_cast<int>(v * 100 + 0.5f));
-                    if (ImGui::Selectable(item, v == uiScale)) pendingScale = v;
+            // Centre the smaller status text on the title line.
+            const float dy = (g_titleFont->FontSize - ImGui::GetFontSize()) * 0.5f;
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + dy);
+            const bool live = HardwareOutput::Enabled();
+            Dot(live ? ThemeManager::Good() : ThemeManager::AccentSoft());
+            ImGui::TextUnformatted(live ? "This window is driving the pump and motherboard lights"
+                                        : "Your startup lighting is running");
+            if (!statusLine.empty() && glfwGetTime() < statusUntil) {
+                ImGui::SameLine(0, 24 * uiScale);
+                ImGui::TextColored(ThemeManager::Good(), "%s", statusLine.c_str());
+            }
+            const float btnW = ImGui::CalcTextSize("Rescan devices").x + style.FramePadding.x * 2;
+            ImGui::SameLine(ImGui::GetContentRegionMax().x - btnW);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() - dy * 0.5f);
+            if (ImGui::Button("Rescan devices")) {
+                manager.DetectDevices();
+                leaveScreenToStartupCopy();
+                selected = -1;
+                colourFor = -2;
+                multiSelected.clear();
+                setStatus("Devices rescanned.");
+            }
+        }
+        ImGui::Spacing();
+
+        // ---- Left: device list --------------------------------------------
+        const float leftW = std::min(400.0f * uiScale, ImGui::GetContentRegionAvail().x * 0.38f);
+        ImGui::BeginChild("devices", ImVec2(leftW, 0), true);
+        Heading("Devices");
+        ImGui::Spacing();
+        {
+            const float lineH = ImGui::GetTextLineHeight();
+            const float cardH = lineH * 2 + style.ItemInnerSpacing.y + style.FramePadding.y * 2;
+            const float swatch = lineH * 0.9f;
+            auto card = [&](int index, const std::string& name, const DevState& state,
+                            const std::vector<Color>& colours) {
+                ImGui::PushID(index);
+                const ImVec2 start = ImGui::GetCursorPos();
+                if (ImGui::Selectable("##card", selected == index, ImGuiSelectableFlags_AllowOverlap,
+                                      ImVec2(0, cardH))) {
+                    selected = index;
                 }
-                ImGui::EndCombo();
-            }
-        }
-        if (!statusLine.empty()) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", statusLine.c_str());
-        }
-        ImGui::Separator();
-
-        ImGui::BeginChild("devices", ImVec2(460 * uiScale, 0), true);
-        ImGui::Text("All Devices");
-        ImGui::Checkbox("Apply to selected only", &applyToSelectedOnly);
-
-        if (ImGui::ColorEdit3("##global", globalColor)) {
-            if (!applyToSelectedOnly || multiSelected.empty()) {
-                manager.SetAllColor(
-                    static_cast<uint8_t>(globalColor[0] * 255),
-                    static_cast<uint8_t>(globalColor[1] * 255),
-                    static_cast<uint8_t>(globalColor[2] * 255));
-            }
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Global Effect");
-        if (ImGui::BeginCombo("##globaleffect", effects[globalEffect].name.c_str())) {
-            for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
-                bool isSelected = (globalEffect == i);
-                if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
-                    globalEffect = i;
-                    Effect e = effects[i];
-                    e.brightness = globalBrightness;
-                    e.hue = globalHue;
-                    e.saturation = globalSaturation;
-                    e.speed = globalSpeed;
-                    e.reverse = globalReverse;
-                    manager.SetAllEffect(e);
+                const ImVec2 end = ImGui::GetCursorPos();
+                const ImVec2 rectMax = ImGui::GetItemRectMax();
+                ImGui::SetCursorPos(ImVec2(start.x + style.FramePadding.x, start.y + style.FramePadding.y));
+                ImGui::TextUnformatted(name.c_str());
+                ImGui::SetCursorPos(ImVec2(start.x + style.FramePadding.x,
+                                           start.y + style.FramePadding.y + lineH + style.ItemInnerSpacing.y));
+                Dot(state.colour);
+                ImGui::PushStyleColor(ImGuiCol_Text, ThemeManager::Muted());
+                ImGui::TextUnformatted(state.text.c_str());
+                ImGui::PopStyleColor();
+                // Current colours, right-aligned on the name line.
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                float x = rectMax.x - style.FramePadding.x - swatch;
+                const float y = rectMax.y - cardH + style.FramePadding.y + (lineH - swatch) * 0.5f;
+                const size_t n = std::min<size_t>(colours.size(), 4);
+                for (size_t k = n; k-- > 0;) {
+                    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + swatch, y + swatch), ToU32(colours[k]),
+                                      swatch * 0.3f);
+                    dl->AddRect(ImVec2(x, y), ImVec2(x + swatch, y + swatch),
+                                ImGui::GetColorU32(ImGuiCol_Border), swatch * 0.3f);
+                    x -= swatch + 4 * uiScale;
                 }
-                if (isSelected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
+                ImGui::SetCursorPos(end);
+                ImGui::PopID();
+            };
 
-        if (ImGui::SliderFloat("Brightness", &globalBrightness, 0.0f, 1.0f)) {
-            manager.SetAllBrightness(globalBrightness);
-        }
-        if (ImGui::SliderFloat("Hue", &globalHue, 0.0f, 1.0f)) {
-            manager.SetAllHue(globalHue);
-        }
-        if (ImGui::SliderFloat("Saturation", &globalSaturation, 0.0f, 1.0f)) {
-            manager.SetAllSaturation(globalSaturation);
-        }
-        if (ImGui::SliderFloat("Speed", &globalSpeed, 0.1f, 5.0f)) {
-            Effect e = effects[globalEffect];
-            e.brightness = globalBrightness;
-            e.hue = globalHue;
-            e.saturation = globalSaturation;
-            e.speed = globalSpeed;
-            e.reverse = globalReverse;
-            manager.SetAllEffect(e);
-        }
-        if (ImGui::Checkbox("Reverse", &globalReverse)) {
-            manager.SetAllReverse(globalReverse);
-        }
-        ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
-        bool liveOutput = HardwareOutput::Enabled();
-        if (ImGui::Checkbox("Send to hardware", &liveOutput)) {
-            if (liveOutput) {
-                // Ask the background copy to pause its USB lighting first.
-                Handover::SetGuiHasLighting(true);
-                std::this_thread::sleep_for(std::chrono::milliseconds(800));
-                HardwareOutput::SetEnabled(true);
-            } else {
-                HardwareOutput::SetEnabled(false);
-                Handover::SetGuiHasLighting(false);  // the background restores the startup lighting
-            }
-            LOG_INFO("Hardware output " << (liveOutput ? "ON" : "OFF (dry run)"));
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Off: preview only; ClosedRGB's startup copy keeps your lights.\n"
-                              "On: the GUI drives the Commander (pump) and motherboard lighting live;\n"
-                              "the startup copy pauses them and takes over again when you untick this.\n"
-                              "RAM and the Ryujin screen always stay with the startup copy.");
-        }
-        if (ImGui::Button("Save as startup lighting")) {
-            const bool ok = manager.SaveProfile(Config::ProfilePath("Startup", false), "Startup");
-            statusLine = ok ? "Saved: ClosedRGB's startup copy applies it within a few seconds."
-                            : "Could not save the startup lighting.";
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Make the current colours and effects what ClosedRGB shows at every login\n"
-                              "(including the RAM). The running startup copy picks it up right away.");
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Sync & Reactive");
-        ImGui::Checkbox("Audio Reactive", &useAudioReactive);
-        ImGui::Checkbox("Stat Color Mapping", &useStatMapping);
-
-        ImGui::InputText("Group Name", syncGroupName, sizeof(syncGroupName));
-        if (ImGui::Button("Add Sync Group")) {
-            SyncGroup g;
-            g.name = syncGroupName;
-            for (int idx : multiSelected) g.deviceIndices.insert(idx);
-            sync.AddGroup(g);
-        }
-
-        if (selected >= 0) {
-            ImGui::Combo("Position", &positionIndex, positions, 7);
-            if (ImGui::Button("Set Position")) {
-                DevicePosition pos = static_cast<DevicePosition>(positionIndex);
-                sync.SetPosition(selected, pos, 0.5f, 0.5f);
-            }
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Effect Preset");
-        ImGui::InputText("##epname", effectPresetName, sizeof(effectPresetName));
-        if (ImGui::Button("Save Effect Preset")) {
-            EffectPreset p;
-            p.name = effectPresetName;
-            p.effect = effects[globalEffect];
-            p.effect.brightness = globalBrightness;
-            p.effect.hue = globalHue;
-            p.effect.saturation = globalSaturation;
-            p.effect.speed = globalSpeed;
-            p.effect.reverse = globalReverse;
-            PresetManager::SaveEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Load Effect Preset")) {
-            EffectPreset p;
-            if (PresetManager::LoadEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p)) {
-                manager.SetAllEffect(p.effect);
-            }
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Profile");
-        ImGui::InputText("Name", profileName, sizeof(profileName));
-        if (ImGui::Button("Save Profile")) {
-            if (manager.SaveProfile(Config::ProfilePath(profileName, false), profileName)) {
-                Config::SetLastProfile(profileName);
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Load Profile")) {
-            if (manager.LoadAndApplyProfile(Config::ProfilePath(profileName, true))) {
-                Config::SetLastProfile(profileName);
-            }
-        }
-        ImGui::Checkbox("Load last profile on startup", &loadLastOnStartup);
-
-        ImGui::Spacing();
-        if (ImGui::Button("Export Config")) {
-            Config::ExportAll("closedrgb_export.cfg");
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Import Config")) {
-            if (Config::ImportAll("closedrgb_export.cfg")) {
-                manager.LoadDefaults();
-                manager.ApplyDefaults();
-            }
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Devices");
-
-        const auto& devices = manager.GetDevices();
-        for (size_t i = 0; i < devices.size(); ++i) {
-            ImGui::PushID(static_cast<int>(i));
-            bool isMulti = multiSelected.count(static_cast<int>(i)) > 0;
-            if (ImGui::Checkbox("##ms", &isMulti)) {
-                if (isMulti) multiSelected.insert(static_cast<int>(i));
-                else multiSelected.erase(static_cast<int>(i));
-            }
-            ImGui::SameLine();
-            bool isSelected = (selected == static_cast<int>(i));
-            if (ImGui::Selectable(devices[i]->GetName().c_str(), isSelected)) {
-                selected = static_cast<int>(i);
-            }
-            ImGui::SameLine();
-            ImGui::TextDisabled("(%s)", devices[i]->GetType().c_str());
-            ImGui::PopID();
-        }
-
-        if (selected >= 0 && selected < static_cast<int>(devices.size())) {
-            ImGui::Spacing();
+            const bool live = HardwareOutput::Enabled();
+            card(-1, "All devices",
+                 {std::to_string(devices.size()) + " found", live ? ThemeManager::Good() : ThemeManager::AccentSoft()},
+                 {});
             ImGui::Separator();
-            ImGui::Text("Selected: %s", devices[selected]->GetName().c_str());
-
-            if (auto* mb = dynamic_cast<GigabyteIT5711*>(devices[selected].get())) {
-                auto st = mb->GetStatus();
-                if (mb->IsSimulated()) {
-                    ImGui::TextDisabled("Simulated (built without hidapi)");
-                } else if (!st.live) {
-                    ImGui::TextDisabled("%s", HardwareOutput::Enabled() ? "Waiting for a colour..."
-                                                                  : "Not live (turn on \"Send to hardware\")");
-                } else {
-                    ImGui::Text("Live, %s firmware %s", st.productName.c_str(), st.firmware.c_str());
-                }
-                ImGui::TextDisabled("%s", "ARGB headers, I/O cover and chipset. The 12 V RGB header is left alone.");
-                if (!st.lastError.empty()) ImGui::TextDisabled("Last error: %s", st.lastError.c_str());
-            }
-            if (auto* corsair = dynamic_cast<CorsairCommanderCoreXT*>(devices[selected].get())) {
-                auto st = corsair->GetStatus();
-                if (corsair->IsSimulated()) {
-                    ImGui::TextDisabled("Simulated (built without hidapi)");
-                } else if (st.safetyTripped) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
-                                       "Safety stop: a fan stopped. Device is back in hardware mode.");
-                } else if (!st.live) {
-                    ImGui::TextDisabled("%s", HardwareOutput::Enabled() ? "Connecting..."
-                                                                  : "Not live (turn on \"Send to hardware\")");
-                } else {
-                    ImGui::Text("Live, firmware %s", st.firmware.c_str());
-                }
-                for (size_t i = 0; i < st.fanRpm.size(); ++i) {
-                    bool conn = i < st.fanConnected.size() ? st.fanConnected[i] : true;
-                    if (conn) ImGui::Text("Fan %d: %d RPM", static_cast<int>(i + 1), st.fanRpm[i]);
-                }
-                for (size_t i = 0; i < st.probeTempsC.size(); ++i) {
-                    if (st.probeTempsC[i] == st.probeTempsC[i]) {  // not NaN
-                        ImGui::Text("Probe %d: %.1f C", static_cast<int>(i + 1), st.probeTempsC[i]);
-                    }
-                }
-                if (!st.lastError.empty()) ImGui::TextDisabled("Last error: %s", st.lastError.c_str());
-                if (st.live) {
-                    ImGui::TextDisabled("%s", st.fansAtMax ? "All fan ports: fixed 100% (saved on device)"
-                                                     : "Fan ports: not confirmed at 100%");
-                }
-            }
-
-            static float deviceColor[3] = {0.72f, 0.55f, 0.85f};
-            if (ImGui::ColorEdit3("##device", deviceColor)) {
-                manager.SetColor(selected,
-                    static_cast<uint8_t>(deviceColor[0] * 255),
-                    static_cast<uint8_t>(deviceColor[1] * 255),
-                    static_cast<uint8_t>(deviceColor[2] * 255));
-            }
-
-            Effect current = manager.GetEffect(selected);
-            int deviceEffectIdx = 0;
-            for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
-                if (effects[i].name == current.name) {
-                    deviceEffectIdx = i;
-                    break;
-                }
-            }
-
-            ImGui::Text("Device Effect");
-            if (ImGui::BeginCombo("##deviceeffect", effects[deviceEffectIdx].name.c_str())) {
-                for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
-                    bool isSelected = (deviceEffectIdx == i);
-                    if (ImGui::Selectable(effects[i].name.c_str(), isSelected)) {
-                        Effect e = effects[i];
-                        e.brightness = current.brightness;
-                        e.hue = current.hue;
-                        e.saturation = current.saturation;
-                        e.speed = current.speed;
-                        e.reverse = current.reverse;
-                        manager.SetEffect(selected, e);
-                    }
-                    if (isSelected) ImGui::SetItemDefaultFocus();
-                }
-                ImGui::EndCombo();
-            }
-
-            float devBright = current.brightness;
-            if (ImGui::SliderFloat("Dev Brightness", &devBright, 0.0f, 1.0f)) {
-                manager.SetBrightness(selected, devBright);
-            }
-            float devHue = current.hue;
-            if (ImGui::SliderFloat("Dev Hue", &devHue, 0.0f, 1.0f)) {
-                manager.SetHue(selected, devHue);
-            }
-            float devSat = current.saturation;
-            if (ImGui::SliderFloat("Dev Saturation", &devSat, 0.0f, 1.0f)) {
-                manager.SetSaturation(selected, devSat);
-            }
-            bool devRev = current.reverse;
-            if (ImGui::Checkbox("Dev Reverse", &devRev)) {
-                manager.SetReverse(selected, devRev);
+            for (size_t i = 0; i < devices.size(); ++i) {
+                const Effect e = manager.GetEffect(static_cast<int>(i));
+                std::vector<Color> colours = e.palette.empty() ? std::vector<Color>{e.color} : e.palette;
+                if (dynamic_cast<RyujinLCDController*>(devices[i].get())) colours.clear();
+                card(static_cast<int>(i), devices[i]->GetName(), StateOf(devices[i].get()), colours);
             }
         }
         ImGui::EndChild();
 
         ImGui::SameLine();
 
-        ImGui::BeginChild("preview", ImVec2(0, 0), true);
-        ImGui::Text("Ryujin Screen");
-        {
-            const char* modes[] = {"Off (leave it to other programs)", "Text page", "ClosedRGB live screen"};
-            ImGui::SetNextItemWidth(300 * uiScale);
-            if (ImGui::Combo("On the cooler", &screenModeIndex, modes, 3)) {
-                const auto m = static_cast<RyujinLCDController::ScreenMode>(screenModeIndex);
-                statusLine = RyujinLCDController::SaveScreenMode(m)
-                                 ? "Ryujin setting saved: the startup copy switches within a few seconds."
-                                 : "Could not save the Ryujin setting.";
+        // ---- Right: tabs ------------------------------------------------------
+        ImGui::BeginChild("main", ImVec2(0, 0), true);
+        if (ImGui::BeginTabBar("tabs")) {
+
+            // ======== Lighting ========
+            if (ImGui::BeginTabItem("Lighting")) {
+                ImGui::Spacing();
+                RGBDevice* dev = selected >= 0 ? devices[selected].get() : nullptr;
+                Heading(dev ? dev->GetName().c_str() : "All devices");
+                if (dev) {
+                    const DevState st = StateOf(dev);
+                    Dot(st.colour);
+                    ImGui::TextColored(ThemeManager::Muted(), "%s  ·  %s", dev->GetType().c_str(), st.text.c_str());
+                } else {
+                    Muted("Changes here go to every device at once. Pick a device on the left to change just that one.");
+                }
+
+                // Device details.
+                if (auto* mb = dynamic_cast<GigabyteIT5711*>(dev)) {
+                    const auto st = mb->GetStatus();
+                    if (st.live) ImGui::TextColored(ThemeManager::Muted(), "%s, firmware %s",
+                                                    st.productName.c_str(), st.firmware.c_str());
+                    Muted("ARGB headers (fan and GPUs). The 12 V RGB header is left alone.");
+                    if (!st.lastError.empty()) ImGui::TextColored(ThemeManager::Bad(), "Last error: %s", st.lastError.c_str());
+                }
+                if (auto* xt = dynamic_cast<CorsairCommanderCoreXT*>(dev)) {
+                    const auto st = xt->GetStatus();
+                    if (st.safetyTripped) {
+                        ImGui::TextColored(ThemeManager::Bad(), "Safety stop: a fan stopped. The Commander is back in hardware mode.");
+                    }
+                    if (ImGui::BeginTable("xt", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                        for (size_t i = 0; i < st.fanRpm.size(); ++i) {
+                            const bool conn = i < st.fanConnected.size() ? st.fanConnected[i] : true;
+                            if (!conn) continue;
+                            ImGui::TableNextRow();
+                            ImGui::TableNextColumn();
+                            ImGui::Text("Port %d", static_cast<int>(i + 1));
+                            ImGui::TableNextColumn();
+                            ImGui::Text("%d RPM", st.fanRpm[i]);
+                        }
+                        for (size_t i = 0; i < st.probeTempsC.size(); ++i) {
+                            if (st.probeTempsC[i] != st.probeTempsC[i]) continue;  // NaN
+                            ImGui::TableNextRow();
+                            ImGui::TableNextColumn();
+                            ImGui::Text("Probe %d", static_cast<int>(i + 1));
+                            ImGui::TableNextColumn();
+                            ImGui::Text("%.1f °C", st.probeTempsC[i]);
+                        }
+                        ImGui::EndTable();
+                    }
+                    if (st.live) {
+                        ImGui::TextColored(st.fansAtMax ? ThemeManager::Good() : ThemeManager::Warn(), "%s",
+                                           st.fansAtMax ? "Pump and fan ports fixed at 100%"
+                                                        : "Fan ports not confirmed at 100%");
+                    } else {
+                        Muted("Pump and fan ports stay fixed at 100%.");
+                    }
+                    if (!st.lastError.empty()) ImGui::TextColored(ThemeManager::Bad(), "Last error: %s", st.lastError.c_str());
+                }
+
+                if (dynamic_cast<RyujinLCDController*>(dev)) {
+                    ImGui::Spacing();
+                    Muted("This is the cooler's screen. Set it up on the Cooler screen tab.");
+                } else {
+                    // Colour.
+                    if (dev && colourFor != selected) {
+                        const Color c = manager.GetEffect(selected).color;
+                        deviceColor[0] = c.r / 255.0f;
+                        deviceColor[1] = c.g / 255.0f;
+                        deviceColor[2] = c.b / 255.0f;
+                        colourFor = selected;
+                    }
+                    float* colour = dev ? deviceColor : globalColor;
+                    auto applyColour = [&] {
+                        const uint8_t r = static_cast<uint8_t>(colour[0] * 255 + 0.5f);
+                        const uint8_t g = static_cast<uint8_t>(colour[1] * 255 + 0.5f);
+                        const uint8_t b = static_cast<uint8_t>(colour[2] * 255 + 0.5f);
+                        if (dev) manager.SetColor(selected, r, g, b);
+                        else manager.SetAllColor(r, g, b);
+                    };
+
+                    ImGui::Spacing();
+                    ImGui::SeparatorText("Colour");
+                    Row("Colour", labelW);
+                    if (ImGui::ColorEdit3("##colour", colour,
+                                          ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_PickerHueWheel)) {
+                        applyColour();
+                    }
+                    Row("Quick pick", labelW);
+                    ImGui::NewLine();
+                    ImGui::SameLine(labelW);
+                    const float sw = ImGui::GetFrameHeight() * 1.3f;
+                    for (const auto& s : kSwatches) {
+                        ImGui::PushID(s.name);
+                        const ImVec4 v(s.colour.r / 255.0f, s.colour.g / 255.0f, s.colour.b / 255.0f, 1.0f);
+                        if (ImGui::ColorButton(s.name, v, ImGuiColorEditFlags_NoAlpha, ImVec2(sw, sw))) {
+                            colour[0] = v.x;
+                            colour[1] = v.y;
+                            colour[2] = v.z;
+                            applyColour();
+                        }
+                        ImGui::PopID();
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+
+                    // Effect.
+                    ImGui::Spacing();
+                    ImGui::SeparatorText("Effect");
+                    if (dev) {
+                        const Effect current = manager.GetEffect(selected);
+                        int idx = 0;
+                        for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
+                            if (effects[i].name == current.name) { idx = i; break; }
+                        }
+                        Row("Effect", labelW);
+                        if (ImGui::BeginCombo("##deviceeffect", effects[idx].name.c_str())) {
+                            for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
+                                if (ImGui::Selectable(effects[i].name.c_str(), idx == i)) {
+                                    Effect e = effects[i];
+                                    e.brightness = current.brightness;
+                                    e.hue = current.hue;
+                                    e.saturation = current.saturation;
+                                    e.speed = current.speed;
+                                    e.reverse = current.reverse;
+                                    manager.SetEffect(selected, e);
+                                }
+                                if (idx == i) ImGui::SetItemDefaultFocus();
+                            }
+                            ImGui::EndCombo();
+                        }
+                        float v = current.brightness;
+                        Row("Brightness", labelW);
+                        if (SliderPercent("##bright", &v)) manager.SetBrightness(selected, v);
+                        float spd = current.speed;
+                        Row("Speed", labelW);
+                        if (ImGui::SliderFloat("##speed", &spd, 0.1f, 5.0f, "%.1fx")) {
+                            Effect e = current;
+                            e.speed = spd;
+                            manager.SetEffect(selected, e);
+                        }
+                        v = current.saturation;
+                        Row("Saturation", labelW);
+                        if (SliderPercent("##sat", &v)) manager.SetSaturation(selected, v);
+                        float deg = current.hue * 360.0f;
+                        Row("Hue shift", labelW);
+                        if (ImGui::SliderFloat("##hue", &deg, 0.0f, 360.0f, "%.0f°")) manager.SetHue(selected, deg / 360.0f);
+                        bool rev = current.reverse;
+                        Row("Reverse", labelW);
+                        if (ImGui::Checkbox("##rev", &rev)) manager.SetReverse(selected, rev);
+                    } else {
+                        auto applyGlobalEffect = [&] {
+                            Effect e = effects[globalEffect];
+                            e.brightness = globalBrightness;
+                            e.hue = globalHue;
+                            e.saturation = globalSaturation;
+                            e.speed = globalSpeed;
+                            e.reverse = globalReverse;
+                            manager.SetAllEffect(e);
+                        };
+                        Row("Effect", labelW);
+                        if (ImGui::BeginCombo("##globaleffect", effects[globalEffect].name.c_str())) {
+                            for (int i = 0; i < static_cast<int>(effects.size()); ++i) {
+                                if (ImGui::Selectable(effects[i].name.c_str(), globalEffect == i)) {
+                                    globalEffect = i;
+                                    applyGlobalEffect();
+                                }
+                                if (globalEffect == i) ImGui::SetItemDefaultFocus();
+                            }
+                            ImGui::EndCombo();
+                        }
+                        Row("Brightness", labelW);
+                        if (SliderPercent("##gbright", &globalBrightness)) manager.SetAllBrightness(globalBrightness);
+                        Row("Speed", labelW);
+                        if (ImGui::SliderFloat("##gspeed", &globalSpeed, 0.1f, 5.0f, "%.1fx")) applyGlobalEffect();
+                        Row("Saturation", labelW);
+                        if (SliderPercent("##gsat", &globalSaturation)) manager.SetAllSaturation(globalSaturation);
+                        float deg = globalHue * 360.0f;
+                        Row("Hue shift", labelW);
+                        if (ImGui::SliderFloat("##ghue", &deg, 0.0f, 360.0f, "%.0f°")) {
+                            globalHue = deg / 360.0f;
+                            manager.SetAllHue(globalHue);
+                        }
+                        Row("Reverse", labelW);
+                        if (ImGui::Checkbox("##grev", &globalReverse)) manager.SetAllReverse(globalReverse);
+                    }
+                }
+
+                // Apply.
+                ImGui::Spacing();
+                ImGui::SeparatorText("Apply");
+                bool liveOutput = HardwareOutput::Enabled();
+                if (ImGui::Checkbox("Show changes on my PC live", &liveOutput)) {
+                    if (liveOutput) {
+                        // Ask the background copy to pause its USB lighting first.
+                        Handover::SetGuiHasLighting(true);
+                        std::this_thread::sleep_for(std::chrono::milliseconds(800));
+                        HardwareOutput::SetEnabled(true);
+                    } else {
+                        HardwareOutput::SetEnabled(false);
+                        Handover::SetGuiHasLighting(false);  // the background restores the startup lighting
+                    }
+                    LOG_INFO("Hardware output " << (liveOutput ? "ON" : "OFF (dry run)"));
+                }
+                Muted(liveOutput
+                          ? "The pump and motherboard lights follow this window. Untick to go back to your startup lighting. "
+                            "RAM and the cooler screen stay with the startup copy."
+                          : "Off: changes are only previewed here, and your startup lighting keeps running.");
+                ImGui::Spacing();
+                if (ImGui::Button("Save as startup lighting")) {
+                    const bool ok = manager.SaveProfile(Config::ProfilePath("Startup", false), "Startup");
+                    setStatus(ok ? "Saved. The startup copy uses it within a few seconds."
+                                 : "Could not save the startup lighting.");
+                }
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(ThemeManager::Muted(), "Shown at every login, RAM included.");
+                ImGui::EndTabItem();
             }
-        }
-        static double lastLivePreview = -10.0;
-        if (glfwGetTime() - lastLivePreview > 1.0) {
-            lastLivePreview = glfwGetTime();
-            const HostReadings host = hostSensors->Read();
-            const std::time_t t = std::time(nullptr);
-            std::tm local{};
+
+            // ======== Cooler screen ========
+            if (ImGui::BeginTabItem("Cooler screen")) {
+                ImGui::Spacing();
+                Heading("Ryujin screen");
+                const char* modes[] = {"Off (leave it to other programs)", "Text page", "ClosedRGB live screen"};
+                Row("On the cooler", labelW);
+                if (ImGui::Combo("##screenmode", &screenModeIndex, modes, 3)) {
+                    const auto m = static_cast<RyujinLCDController::ScreenMode>(screenModeIndex);
+                    setStatus(RyujinLCDController::SaveScreenMode(m)
+                                  ? "Screen setting saved. The cooler switches within a few seconds."
+                                  : "Could not save the screen setting.");
+                }
+                ImGui::Spacing();
+
+                static double lastLivePreview = -10.0;
+                if (glfwGetTime() - lastLivePreview > 1.0) {
+                    lastLivePreview = glfwGetTime();
+                    const HostReadings host = hostSensors->Read();
+                    const std::time_t t = std::time(nullptr);
+                    std::tm local{};
 #ifdef _WIN32
-            localtime_s(&local, &t);
+                    localtime_s(&local, &t);
 #else
-            localtime_r(&t, &local);
+                    localtime_r(&t, &local);
 #endif
-            UpdateScreenTexture(StatsScreen(host, local).Rgb());
-        }
-        if (screenTexture != 0) {
-            ImGui::Image((ImTextureID)(intptr_t)screenTexture,
-                         ImVec2(ScreenRenderer::Width * uiScale, ScreenRenderer::Height * uiScale));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("Preview. The CPU temperature needs Administrator rights, so it may show -- here; "
-                               "the cooler itself shows it.");
-            ImGui::PopStyleColor();
-        }
-        ImGui::Spacing();
-        if (ImGui::CollapsingHeader("Older screen layouts (software preview only, not sent to the cooler)")) {
-
-        if (ImGui::BeginCombo("Layout", ScreenLayoutManager::GetName(layouts[currentLayout]).c_str())) {
-            for (int i = 0; i < static_cast<int>(layouts.size()); ++i) {
-                bool isSelected = (currentLayout == i);
-                if (ImGui::Selectable(ScreenLayoutManager::GetName(layouts[i]).c_str(), isSelected)) {
-                    currentLayout = i;
-                    for (const auto& d : devices) {
-                        if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                            lcd->SetLayout(layouts[i]);
-                        }
-                    }
+                    UpdateScreenTexture(StatsScreen(host, local).Rgb());
                 }
-                if (isSelected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-
-        if (layouts[currentLayout] == ScreenLayout::ROGGrid) {
-            if (ImGui::BeginCombo("ROG Variant", ScreenLayoutManager::GetROGVariantName(rogVariants[currentROGVariant]).c_str())) {
-                for (int i = 0; i < static_cast<int>(rogVariants.size()); ++i) {
-                    bool isSelected = (currentROGVariant == i);
-                    if (ImGui::Selectable(ScreenLayoutManager::GetROGVariantName(rogVariants[i]).c_str(), isSelected)) {
-                        currentROGVariant = i;
-                        screenStyle.rogVariant = rogVariants[i];
-                        for (const auto& d : devices) {
-                            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                                lcd->SetStyle(screenStyle);
+                if (screenTexture != 0) {
+                    // Fit the 320x240 preview to the panel, up to 1.5x the UI size.
+                    float w = std::min(ImGui::GetContentRegionAvail().x, ScreenRenderer::Width * uiScale * 1.5f);
+                    float h = w * ScreenRenderer::Height / ScreenRenderer::Width;
+                    const ImVec2 p = ImGui::GetCursorScreenPos();
+                    const float pad = 6 * uiScale;
+                    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, p.y), ImVec2(p.x + w, p.y + h),
+                                                              IM_COL32(0, 0, 0, 255), 14 * uiScale);
+                    ImGui::GetWindowDrawList()->AddRect(ImVec2(p.x, p.y), ImVec2(p.x + w, p.y + h),
+                                                        ImGui::GetColorU32(ThemeManager::Accent()), 14 * uiScale,
+                                                        0, 2 * uiScale);
+                    ImGui::SetCursorScreenPos(ImVec2(p.x + pad, p.y + pad));
+                    ImGui::Image((ImTextureID)(intptr_t)screenTexture, ImVec2(w - 2 * pad, h - 2 * pad));
+                    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + style.ItemSpacing.y));
+                    Muted("Live preview of the ClosedRGB screen. The CPU temperature needs Administrator rights, "
+                          "so it may show -- here; the cooler itself shows it.");
+                }
+                ImGui::Spacing();
+                if (ImGui::CollapsingHeader("Older screen layouts (preview only, not sent to the cooler)")) {
+                    Row("Layout", labelW);
+                    if (ImGui::BeginCombo("##layout", ScreenLayoutManager::GetName(layouts[currentLayout]).c_str())) {
+                        for (int i = 0; i < static_cast<int>(layouts.size()); ++i) {
+                            if (ImGui::Selectable(ScreenLayoutManager::GetName(layouts[i]).c_str(), currentLayout == i)) {
+                                currentLayout = i;
+                                forEachLcd([&](RyujinLCDController& l) { l.SetLayout(layouts[i]); });
                             }
                         }
+                        ImGui::EndCombo();
                     }
-                    if (isSelected) ImGui::SetItemDefaultFocus();
-                }
-                ImGui::EndCombo();
-            }
-
-            if (ImGui::InputText("Logo Text", logoText, sizeof(logoText))) {
-                screenStyle.logoText = logoText;
-                for (const auto& d : devices) {
-                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                        lcd->SetStyle(screenStyle);
+                    if (layouts[currentLayout] == ScreenLayout::ROGGrid) {
+                        Row("ROG variant", labelW);
+                        if (ImGui::BeginCombo("##rogvar", ScreenLayoutManager::GetROGVariantName(rogVariants[currentROGVariant]).c_str())) {
+                            for (int i = 0; i < static_cast<int>(rogVariants.size()); ++i) {
+                                if (ImGui::Selectable(ScreenLayoutManager::GetROGVariantName(rogVariants[i]).c_str(), currentROGVariant == i)) {
+                                    currentROGVariant = i;
+                                    screenStyle.rogVariant = rogVariants[i];
+                                    forEachLcd([&](RyujinLCDController& l) { l.SetStyle(screenStyle); });
+                                }
+                            }
+                            ImGui::EndCombo();
+                        }
+                        Row("Logo text", labelW);
+                        if (ImGui::InputText("##logo", logoText, sizeof(logoText))) {
+                            screenStyle.logoText = logoText;
+                            forEachLcd([&](RyujinLCDController& l) { l.SetStyle(screenStyle); });
+                        }
                     }
-                }
-            }
-        }
-
-        if (layouts[currentLayout] == ScreenLayout::Gauges || layouts[currentLayout] == ScreenLayout::Dials) {
-            if (ImGui::BeginCombo("Gauge Style", ScreenLayoutManager::GetGaugeName(gauges[currentGauge]).c_str())) {
-                for (int i = 0; i < static_cast<int>(gauges.size()); ++i) {
-                    bool isSelected = (currentGauge == i);
-                    if (ImGui::Selectable(ScreenLayoutManager::GetGaugeName(gauges[i]).c_str(), isSelected)) {
-                        currentGauge = i;
-                        screenStyle.gauge = gauges[i];
-                        for (const auto& d : devices) {
-                            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                                lcd->SetStyle(screenStyle);
+                    if (layouts[currentLayout] == ScreenLayout::Gauges || layouts[currentLayout] == ScreenLayout::Dials) {
+                        Row("Gauge style", labelW);
+                        if (ImGui::BeginCombo("##gauge", ScreenLayoutManager::GetGaugeName(gauges[currentGauge]).c_str())) {
+                            for (int i = 0; i < static_cast<int>(gauges.size()); ++i) {
+                                if (ImGui::Selectable(ScreenLayoutManager::GetGaugeName(gauges[i]).c_str(), currentGauge == i)) {
+                                    currentGauge = i;
+                                    screenStyle.gauge = gauges[i];
+                                    forEachLcd([&](RyujinLCDController& l) { l.SetStyle(screenStyle); });
+                                }
+                            }
+                            ImGui::EndCombo();
+                        }
+                    }
+                    Row("Font", labelW);
+                    if (ImGui::BeginCombo("##font", ScreenLayoutManager::GetFontName(fonts[currentFont]).c_str())) {
+                        for (int i = 0; i < static_cast<int>(fonts.size()); ++i) {
+                            if (ImGui::Selectable(ScreenLayoutManager::GetFontName(fonts[i]).c_str(), currentFont == i)) {
+                                currentFont = i;
+                                screenStyle.font = fonts[i];
+                                forEachLcd([&](RyujinLCDController& l) { l.SetStyle(screenStyle); });
                             }
                         }
+                        ImGui::EndCombo();
                     }
-                    if (isSelected) ImGui::SetItemDefaultFocus();
-                }
-                ImGui::EndCombo();
-            }
-        }
-
-        if (ImGui::BeginCombo("Font", ScreenLayoutManager::GetFontName(fonts[currentFont]).c_str())) {
-            for (int i = 0; i < static_cast<int>(fonts.size()); ++i) {
-                bool isSelected = (currentFont == i);
-                if (ImGui::Selectable(ScreenLayoutManager::GetFontName(fonts[i]).c_str(), isSelected)) {
-                    currentFont = i;
-                    screenStyle.font = fonts[i];
-                    for (const auto& d : devices) {
-                        if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                            lcd->SetStyle(screenStyle);
+                    if (fonts[currentFont] == FontStyle::FreeFontMode) {
+                        Row("Free font", labelW);
+                        if (ImGui::BeginCombo("##freefont", freeFonts[currentFreeFont].name.c_str())) {
+                            for (int i = 0; i < static_cast<int>(freeFonts.size()); ++i) {
+                                if (ImGui::Selectable(freeFonts[i].name.c_str(), currentFreeFont == i)) {
+                                    currentFreeFont = i;
+                                    screenStyle.freeFont = freeFonts[i].id;
+                                    FontLoader::LoadFont(freeFonts[i].id);
+                                    forEachLcd([&](RyujinLCDController& l) { l.SetStyle(screenStyle); });
+                                }
+                            }
+                            ImGui::EndCombo();
                         }
                     }
-                }
-                if (isSelected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-
-        if (fonts[currentFont] == FontStyle::FreeFontMode) {
-            if (ImGui::BeginCombo("Free Font", freeFonts[currentFreeFont].name.c_str())) {
-                for (int i = 0; i < static_cast<int>(freeFonts.size()); ++i) {
-                    bool isSelected = (currentFreeFont == i);
-                    if (ImGui::Selectable(freeFonts[i].name.c_str(), isSelected)) {
-                        currentFreeFont = i;
-                        screenStyle.freeFont = freeFonts[i].id;
-                        FontLoader::LoadFont(freeFonts[i].id);
-                        for (const auto& d : devices) {
-                            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                                lcd->SetStyle(screenStyle);
+                    Row("Font scale", labelW);
+                    if (ImGui::SliderFloat("##fontscale", &fontScale, 0.5f, 2.0f, "%.1fx")) {
+                        screenStyle.fontScale = fontScale;
+                        forEachLcd([&](RyujinLCDController& l) { l.SetStyle(screenStyle); });
+                    }
+                    if (layouts[currentLayout] == ScreenLayout::CustomText) {
+                        Row("Custom text", labelW);
+                        if (ImGui::InputText("##customtext", customText, sizeof(customText))) {
+                            forEachLcd([&](RyujinLCDController& l) { l.SetCustomText(customText); });
+                        }
+                    }
+                    if (layouts[currentLayout] == ScreenLayout::CustomMix) {
+                        ImGui::TextUnformatted("Metrics");
+                        bool changed = false;
+                        for (Metric m : allMetrics) {
+                            bool enabled = selectedMetrics.count(m) > 0;
+                            if (ImGui::Checkbox(ScreenLayoutManager::GetMetricName(m).c_str(), &enabled)) {
+                                if (enabled) selectedMetrics.insert(m);
+                                else selectedMetrics.erase(m);
+                                changed = true;
                             }
                         }
+                        if (changed) forEachLcd([&](RyujinLCDController& l) { l.SetSelectedMetrics(selectedMetrics); });
                     }
-                    if (isSelected) ImGui::SetItemDefaultFocus();
-                }
-                ImGui::EndCombo();
-            }
-        }
-
-        if (ImGui::SliderFloat("Font Scale", &fontScale, 0.5f, 2.0f)) {
-            screenStyle.fontScale = fontScale;
-            for (const auto& d : devices) {
-                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                    lcd->SetStyle(screenStyle);
-                }
-            }
-        }
-
-        ImGui::Spacing();
-        ImGui::Text("Screen Preset");
-        ImGui::InputText("##spname", screenPresetName, sizeof(screenPresetName));
-        if (ImGui::Button("Save Screen Preset")) {
-            ScreenPreset sp;
-            sp.name = screenPresetName;
-            sp.layout = layouts[currentLayout];
-            sp.style = screenStyle;
-            sp.metrics = selectedMetrics;
-            sp.customText = customText;
-            PresetManager::SaveScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Load Screen Preset")) {
-            ScreenPreset sp;
-            if (PresetManager::LoadScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp)) {
-                for (const auto& d : devices) {
-                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                        lcd->SetLayout(sp.layout);
-                        lcd->SetStyle(sp.style);
-                        lcd->SetSelectedMetrics(sp.metrics);
-                        lcd->SetCustomText(sp.customText);
+                    Row("Screen preset", labelW);
+                    ImGui::InputText("##spname", screenPresetName, sizeof(screenPresetName));
+                    ImGui::NewLine();
+                    ImGui::SameLine(labelW);
+                    if (ImGui::Button("Save preset")) {
+                        ScreenPreset sp;
+                        sp.name = screenPresetName;
+                        sp.layout = layouts[currentLayout];
+                        sp.style = screenStyle;
+                        sp.metrics = selectedMetrics;
+                        sp.customText = customText;
+                        PresetManager::SaveScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Load preset")) {
+                        ScreenPreset sp;
+                        if (PresetManager::LoadScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp)) {
+                            forEachLcd([&](RyujinLCDController& l) {
+                                l.SetLayout(sp.layout);
+                                l.SetStyle(sp.style);
+                                l.SetSelectedMetrics(sp.metrics);
+                                l.SetCustomText(sp.customText);
+                            });
+                        }
                     }
                 }
+                ImGui::EndTabItem();
             }
-        }
 
-        if (layouts[currentLayout] == ScreenLayout::CustomText) {
-            if (ImGui::InputText("Custom Text", customText, sizeof(customText))) {
-                for (const auto& d : devices) {
-                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                        lcd->SetCustomText(customText);
+            // ======== Profiles ========
+            if (ImGui::BeginTabItem("Profiles")) {
+                ImGui::Spacing();
+                Heading("Profiles");
+                Muted("A profile stores the colours and effects of every device. "
+                      "\"Save as startup lighting\" on the Lighting tab is the one used at login.");
+                ImGui::Spacing();
+                ImGui::SeparatorText("Lighting profile");
+                Row("Name", labelW);
+                ImGui::InputText("##profile", profileName, sizeof(profileName));
+                ImGui::NewLine();
+                ImGui::SameLine(labelW);
+                if (ImGui::Button("Save profile")) {
+                    if (manager.SaveProfile(Config::ProfilePath(profileName, false), profileName)) {
+                        Config::SetLastProfile(profileName);
+                        setStatus(std::string("Saved profile ") + profileName + ".");
+                    } else {
+                        setStatus("Could not save the profile.");
                     }
                 }
-            }
-        }
-
-        if (layouts[currentLayout] == ScreenLayout::CustomMix) {
-            ImGui::Text("Metrics");
-            bool changed = false;
-            for (Metric m : allMetrics) {
-                bool enabled = selectedMetrics.count(m) > 0;
-                if (ImGui::Checkbox(ScreenLayoutManager::GetMetricName(m).c_str(), &enabled)) {
-                    if (enabled) selectedMetrics.insert(m);
-                    else selectedMetrics.erase(m);
-                    changed = true;
-                }
-            }
-            if (changed) {
-                for (const auto& d : devices) {
-                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                        lcd->SetSelectedMetrics(selectedMetrics);
+                ImGui::SameLine();
+                if (ImGui::Button("Load profile")) {
+                    if (manager.LoadAndApplyProfile(Config::ProfilePath(profileName, true))) {
+                        Config::SetLastProfile(profileName);
+                        colourFor = -2;
+                        setStatus(std::string("Loaded profile ") + profileName + ".");
+                    } else {
+                        setStatus("No profile with that name.");
                     }
                 }
+                ImGui::NewLine();
+                ImGui::SameLine(labelW);
+                ImGui::Checkbox("Load last profile when this window opens", &loadLastOnStartup);
+
+                ImGui::Spacing();
+                ImGui::SeparatorText("Effect preset");
+                Row("Name", labelW);
+                ImGui::InputText("##epname", effectPresetName, sizeof(effectPresetName));
+                ImGui::NewLine();
+                ImGui::SameLine(labelW);
+                if (ImGui::Button("Save effect")) {
+                    EffectPreset p;
+                    p.name = effectPresetName;
+                    p.effect = effects[globalEffect];
+                    p.effect.brightness = globalBrightness;
+                    p.effect.hue = globalHue;
+                    p.effect.saturation = globalSaturation;
+                    p.effect.speed = globalSpeed;
+                    p.effect.reverse = globalReverse;
+                    PresetManager::SaveEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p);
+                    setStatus("Effect saved.");
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Load effect")) {
+                    EffectPreset p;
+                    if (PresetManager::LoadEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p)) {
+                        manager.SetAllEffect(p.effect);
+                        setStatus("Effect loaded on all devices.");
+                    }
+                }
+
+                ImGui::Spacing();
+                ImGui::SeparatorText("Backup");
+                if (ImGui::Button("Export settings")) {
+                    Config::ExportAll("closedrgb_export.cfg");
+                    setStatus("Exported to closedrgb_export.cfg.");
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Import settings")) {
+                    if (Config::ImportAll("closedrgb_export.cfg")) {
+                        manager.LoadDefaults();
+                        manager.ApplyDefaults();
+                        colourFor = -2;
+                        setStatus("Imported closedrgb_export.cfg.");
+                    }
+                }
+                ImGui::EndTabItem();
             }
+
+            // ======== Settings ========
+            if (ImGui::BeginTabItem("Settings")) {
+                ImGui::Spacing();
+                Heading("Settings");
+                ImGui::SeparatorText("Appearance");
+                {
+                    static const float kSizes[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f};
+                    char label[16];
+                    std::snprintf(label, sizeof(label), "%d%%", static_cast<int>(uiScale * 100 + 0.5f));
+                    Row("UI size", labelW);
+                    if (ImGui::BeginCombo("##uisize", label)) {
+                        for (float v : kSizes) {
+                            char item[16];
+                            std::snprintf(item, sizeof(item), "%d%%", static_cast<int>(v * 100 + 0.5f));
+                            if (ImGui::Selectable(item, v == uiScale)) pendingScale = v;
+                        }
+                        ImGui::EndCombo();
+                    }
+                    int themeIdx = darkTheme ? 0 : 1;
+                    const char* themes[] = {"Dark", "Light"};
+                    Row("Theme", labelW);
+                    if (ImGui::Combo("##theme", &themeIdx, themes, 2)) {
+                        darkTheme = themeIdx == 0;
+                        ThemeManager::SetTheme(darkTheme ? Theme::Dark : Theme::Light);
+                    }
+                }
+                ImGui::SeparatorText("Window");
+                if (ImGui::Button("Minimize to tray")) TrayManager::MinimizeToTray();
+                ImGui::Checkbox("Animate effects in this window", &autoUpdateEffects);
+
+                ImGui::SeparatorText("Experimental");
+                Muted("These are early features and may not do much yet.");
+                ImGui::Checkbox("Audio reactive", &useAudioReactive);
+                ImGui::Checkbox("Colour from system stats", &useStatMapping);
+                Row("Sync group", labelW);
+                ImGui::InputText("##sgname", syncGroupName, sizeof(syncGroupName));
+                for (size_t i = 0; i < devices.size(); ++i) {
+                    ImGui::PushID(static_cast<int>(i));
+                    bool in = multiSelected.count(static_cast<int>(i)) > 0;
+                    ImGui::NewLine();
+                    ImGui::SameLine(labelW);
+                    if (ImGui::Checkbox(devices[i]->GetName().c_str(), &in)) {
+                        if (in) multiSelected.insert(static_cast<int>(i));
+                        else multiSelected.erase(static_cast<int>(i));
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::NewLine();
+                ImGui::SameLine(labelW);
+                if (ImGui::Button("Add sync group")) {
+                    SyncGroup g;
+                    g.name = syncGroupName;
+                    for (int idx : multiSelected) g.deviceIndices.insert(idx);
+                    sync.AddGroup(g);
+                    setStatus("Sync group added.");
+                }
+                if (selected >= 0) {
+                    Row("Position", labelW);
+                    ImGui::Combo("##position", &positionIndex, positions, 7);
+                    ImGui::NewLine();
+                    ImGui::SameLine(labelW);
+                    if (ImGui::Button("Set position of selected device")) {
+                        sync.SetPosition(selected, static_cast<DevicePosition>(positionIndex), 0.5f, 0.5f);
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
+            // ======== Log ========
+            if (ImGui::BeginTabItem("Log")) {
+                ImGui::Spacing();
+                if (ImGui::Button("Clear log")) LogBuffer::Clear();
+                ImGui::BeginChild("logview", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
+                for (const auto& line : LogBuffer::GetRecent(200)) ImGui::TextUnformatted(line.c_str());
+                if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
         }
+        ImGui::EndChild();
+        ImGui::End();
 
-        }  // older layouts
-
-        double now = glfwGetTime();
-
+        // ---- Per-frame work -------------------------------------------------
+        const double now = glfwGetTime();
         if (useAudioReactive && (now - lastAudioUpdate) > 0.05) {
             Color c = audioEffect.Update(0.05f);
             manager.SetAllColor(c.r, c.g, c.b);
             lastAudioUpdate = now;
         }
-
         if (useStatMapping) {
             SystemStats dummy;
             dummy.cpuTempC = 59.0f;
@@ -807,36 +1030,15 @@ int main(int, char**) {
             Color c = statMapper.Map(dummy);
             manager.SetAllColor(c.r, c.g, c.b);
         }
-
-        if (autoUpdateEffects) {
-            manager.UpdateEffects();
-        }
-
+        if (autoUpdateEffects) manager.UpdateEffects();
         sync.Advance(0.016f);
-
-        if (showLog) {
-            ImGui::Separator();
-            ImGui::Text("Log");
-            auto lines = LogBuffer::GetRecent(30);
-            ImGui::BeginChild("logview", ImVec2(0, 150 * uiScale), true);
-            for (const auto& line : lines) {
-                ImGui::TextUnformatted(line.c_str());
-            }
-            ImGui::EndChild();
-            if (ImGui::Button("Clear Log")) {
-                LogBuffer::Clear();
-            }
-        }
-
-        ImGui::EndChild();
-
-        ImGui::End();
 
         ImGui::Render();
         int display_w, display_h;
         glfwGetFramebufferSize(window, &display_w, &display_h);
         glViewport(0, 0, display_w, display_h);
-        glClearColor(darkTheme ? 0.10f : 0.94f, darkTheme ? 0.10f : 0.94f, darkTheme ? 0.12f : 0.96f, 1.00f);
+        const ImVec4 clear = ThemeManager::ClearColor();
+        glClearColor(clear.x, clear.y, clear.z, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
