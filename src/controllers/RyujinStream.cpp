@@ -224,7 +224,7 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     // Glitching skull (owner's request). Original 20x19 pixel art, 9 px per
     // cell, pink with a cyan/pink split. Normally it sits behind the readings;
     // on some frames bands of rows jump sideways and the eye sockets flicker.
-    // Every 15 s it flickers in front of the readings for 1.5 s (3 frames).
+    // Every 15 s it flickers in front of the readings for 3 s (6 frames).
     static const char* kSkull[] = {
         "......########......",
         "....############....",
@@ -247,12 +247,12 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
         ".....##########.....",
     };
     constexpr int kRows = sizeof(kSkull) / sizeof(kSkull[0]), kCols = 20, kCell = 9;
-    // strength: 0 = background look; 1..3 = in front (takeover), flickering.
+    // strength: 0 = background look; 1..6 = in front (takeover), flickering.
     auto drawSkull = [&](int strength) {
         const int sx0 = (W - kCols * kCell) / 2, sy0 = (H - kRows * kCell) / 2 + 4;
         const bool front = strength > 0;
         const bool glitching = front || frame % 5 == 2 || frame % 13 == 0;
-        static const int kFrontFill[] = {0, 200, 130, 235};
+        static const int kFrontFill[] = {0, 200, 130, 235, 180, 120, 230};
         const int fillA = front ? kFrontFill[strength] : 95;
         const int edgeA = front ? std::min(255, fillA + 30) : 150;
         const int splitA = front ? 70 : 40;
@@ -282,14 +282,14 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
                     // In front, the eye sockets, nose and tooth gaps are dark
                     // too, so the skull hides the numbers; the eyes glow.
                     c.Blend(x, y, kCell, kCell, 0x05010A, fillA);
-                    if (eye && strength != 2) c.Blend(x, y, kCell, kCell, kCyan, 150);
+                    if (eye && fillA >= 180) c.Blend(x, y, kCell, kCell, kCyan, 150);
                 } else if (!front && eye && frame % 7 == 3) {
                     c.Blend(x, y, kCell, kCell, kCyan, 110);  // eyes flicker
                 }
             }
         }
     };
-    const int takeover = frame % 30 - 26;  // 0..2 on frames 26-28 of every 30
+    const int takeover = frame % 30 - 24;  // 0..5 on frames 24-29 of every 30 (owner: "last 3 seconds")
     drawSkull(0);
 
     // HUD corner brackets.
@@ -365,7 +365,7 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
         text(c, W - 16 - Canvas::TextWidth(tag, 1), ly + 7, tag, 1, kCyan);
     }
 
-    if (takeover >= 0 && takeover < 3) drawSkull(takeover + 1);  // skull over the readings
+    if (takeover >= 0 && takeover < 6) drawSkull(takeover + 1);  // skull over the readings
 
     // CRT feel: a soft sweep band moving down the screen, then scanlines.
     const int sweepY = (frame * 9) % (H + 40) - 20;
