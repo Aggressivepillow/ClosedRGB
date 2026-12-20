@@ -21,8 +21,15 @@ These will be refined once real device IDs and testing are available.
     colour as B,G,R at [14..16]. Then `CC 28 <mask LE32>` applies those zones only.
   - X870E AORUS PRO X3D ICE (OpenRGB layout 11): D_LED1-3 = idx 5-7 (ARGB headers),
     LED_C = idx 4 (12 V header), I/O Cover = idx 9, Chipset Accent = idx 10.
+  - Onboard idx 9/10 are also small addressable strips (OpenRGB ONBOARD1/2_ARGB). Whether
+    they show the effect or per-LED data depends on the strip mode (`CC 32 <mask>`, bits
+    0x20/0x40), which other software can leave either way and which cannot be read back. So
+    each colour is sent both ways: effect packets + apply, then direct packets with header
+    `0x64`/`0x65` (byte offset LE16 at [2..3], byte count at [4], 19 LEDs from [5]). The
+    R/G/B position comes from `CC 61` (cal_strip4/5 at [12..15]/[16..19]).
   - ClosedRGB writes **only idx 9 and 10**. It never sends the zone reset (`CC 20..27`,
-    `CC 90..92`), ARGB per-LED packets, LED counts (`CC 34`), calibration (`CC 33`) or the
+    `CC 90..92`), the strip mode switch (`CC 32`, one mask for every header), header per-LED
+    packets (`0x58`/`0x59`/`0x62`/`0x63`), LED counts (`CC 34`), calibration (`CC 33`) or the
     flash save (`CC 5E`), so the headers keep whatever they were showing.
 
 ## G.Skill Trident Z Royal DDR5 (ENE)

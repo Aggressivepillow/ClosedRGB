@@ -54,11 +54,22 @@ public:
     int GetFeature(uint8_t id, std::vector<uint8_t>& out, size_t maxLen) override {
         EXPECT_EQ(id, F2::kReportId);
         EXPECT_GE(maxLen, F2::kPacketSize);
-        if (!st_->answerInfo || st_->sent.empty() || st_->sent.back()[1] != F2::kCmdGetInfo) {
+        if (!st_->answerInfo || st_->sent.empty()) {
             out.clear();
             return -1;
         }
-        out = InfoReply(st_->supportFlags);
+        if (st_->sent.back()[1] == F2::kCmdGetInfo) {
+            out = InfoReply(st_->supportFlags);
+        } else if (st_->sent.back()[1] == F2::kCmdGetCalibration) {
+            out.assign(F2::kPacketSize, 0);
+            out[0] = F2::kReportId;
+            // strip4 (I/O cover): G,R,B  -> r at 1, g at 0, b at 2
+            out[12] = 0x02; out[13] = 0x00; out[14] = 0x01;
+            // strip5: invalid (all zero) -> default R,G,B
+        } else {
+            out.clear();
+            return -1;
+        }
         return static_cast<int>(out.size());
     }
 
@@ -74,14 +85,16 @@ static GigabyteIT5711::TransportFactory FactoryFor(std::shared_ptr<FakeIt5711Sta
 }
 
 // Header bytes a packet may legally carry: info, lamp array, beat, apply and
-// the effect headers of the onboard zones. Anything else (0x20-0x27 resets,
-// ARGB header packets 0x58/0x59/0x62-0x65, flash save 0x5E, calibration 0x33,
+// the effect and direct headers of the onboard zones (0x91/0x92, 0x64/0x65).
+// Anything else (0x20-0x27 resets, ARGB header packets 0x58/0x59/0x62/0x63,
+// the strip mode switch 0x32, flash save 0x5E, calibration 0x33,
 // LED counts 0x34) must never be sent.
 static bool AllowedHeader(uint8_t h) {
-    if (h == F2::kCmdGetInfo || h == F2::kCmdLampArray || h == F2::kCmdBeat || h == F2::kCmdApply)
+    if (h == F2::kCmdGetInfo || h == F2::kCmdGetCalibration || h == F2::kCmdLampArray ||
+        h == F2::kCmdBeat || h == F2::kCmdApply)
         return true;
     for (const auto& z : F2::OnboardZones()) {
-        if (h == 0x90 + (z.ledIndex - 8)) return true;
+        if (h == 0x90 + (z.ledIndex - 8) || h == z.directHeader) return true;
     }
     return false;
 }
@@ -134,6 +147,28 @@ TEST(Fusion2Protocol, ParsesInfo) {
     EXPECT_FALSE(F2::ParseInfo(wrongId, info));
 }
 
+TEST(Fusion2Protocol, DirectColorPacketsMatchOpenRGB) {
+    F2::ByteOrder grb;
+    ASSERT_TRUE(F2::DecodeByteOrder(0x00000102, grb));  // r = byte 2 = 0, g = 1, b = 2
+    EXPECT_EQ(grb.r, 0); EXPECT_EQ(grb.g, 1); EXPECT_EQ(grb.b, 2);
+    ASSERT_TRUE(F2::DecodeByteOrder(0x00010002, grb));
+    EXPECT_EQ(grb.r, 1); EXPECT_EQ(grb.g, 0); EXPECT_EQ(grb.b, 2);
+    F2::ByteOrder keep;
+    EXPECT_FALSE(F2::DecodeByteOrder(0, keep));
+    EXPECT_FALSE(F2::DecodeByteOrder(0x00030102, keep));
+    EXPECT_EQ(keep.r, 0); EXPECT_EQ(keep.g, 1); EXPECT_EQ(keep.b, 2);
+
+    auto pkts = F2::BuildDirectColor(0x64, Color(1, 2, 3), 32, grb);
+    ASSERT_EQ(pkts.size(), 2u);
+    EXPECT_EQ(pkts[0][0], 0xCC); EXPECT_EQ(pkts[0][1], 0x64);
+    EXPECT_EQ(pkts[0][2], 0); EXPECT_EQ(pkts[0][3], 0); EXPECT_EQ(pkts[0][4], 57);
+    EXPECT_EQ(pkts[0][5], 2); EXPECT_EQ(pkts[0][6], 1); EXPECT_EQ(pkts[0][7], 3);  // G,R,B
+    EXPECT_EQ(pkts[0][59], 2); EXPECT_EQ(pkts[0][61], 3); EXPECT_EQ(pkts[0][62], 0);
+    EXPECT_EQ(pkts[1][2], 57); EXPECT_EQ(pkts[1][3], 0); EXPECT_EQ(pkts[1][4], 39);  // 13 LEDs
+    EXPECT_EQ(pkts[1][5 + 39], 0);
+    EXPECT_TRUE(F2::BuildDirectColor(0x65, Color(), 0, grb).empty());
+}
+
 TEST(Fusion2Protocol, ChoosesLightingInterface) {
     std::vector<HidInterfaceInfo> ifaces = {
         {"kbd", 0, 0x0001, 0x0006},
@@ -183,19 +218,28 @@ TEST(GigabyteIT5711Device, LiveSendsOnboardColorOnlyAndNeverTouchesHeaders) {
     }
     HardwareOutput::SetEnabled(false);
 
-    ASSERT_GE(st->sent.size(), 6u);
+    // info, calibration, lamp array off, beat off, 2 effects, apply, 2x2 direct
+    ASSERT_EQ(st->sent.size(), 11u);
     EXPECT_EQ(st->sent[0][1], F2::kCmdGetInfo);
-    EXPECT_EQ(st->sent[1][1], F2::kCmdLampArray);
-    EXPECT_EQ(st->sent[1][2], 0);
-    EXPECT_EQ(st->sent[2][1], F2::kCmdBeat);
+    EXPECT_EQ(st->sent[1][1], F2::kCmdGetCalibration);
+    EXPECT_EQ(st->sent[2][1], F2::kCmdLampArray);
     EXPECT_EQ(st->sent[2][2], 0);
-    EXPECT_EQ(st->sent[3][1], 0x91);
-    EXPECT_EQ(st->sent[4][1], 0x92);
-    EXPECT_EQ(st->sent[3][16], 10);  // red
-    EXPECT_EQ(st->sent[3][15], 20);  // green
-    EXPECT_EQ(st->sent[3][14], 30);  // blue
-    EXPECT_EQ(st->sent[5][1], F2::kCmdApply);
-    EXPECT_EQ(st->sent[5][3], 0x06);  // applies LED10 + LED11 only
+    EXPECT_EQ(st->sent[3][1], F2::kCmdBeat);
+    EXPECT_EQ(st->sent[3][2], 0);
+    EXPECT_EQ(st->sent[4][1], 0x91);
+    EXPECT_EQ(st->sent[5][1], 0x92);
+    EXPECT_EQ(st->sent[4][16], 10);  // red
+    EXPECT_EQ(st->sent[4][15], 20);  // green
+    EXPECT_EQ(st->sent[4][14], 30);  // blue
+    EXPECT_EQ(st->sent[6][1], F2::kCmdApply);
+    EXPECT_EQ(st->sent[6][3], 0x06);  // applies LED10 + LED11 only
+    // Direct data: I/O cover uses its calibration (G,R,B), chipset the default.
+    EXPECT_EQ(st->sent[7][1], 0x64);
+    EXPECT_EQ(st->sent[7][5], 20); EXPECT_EQ(st->sent[7][6], 10); EXPECT_EQ(st->sent[7][7], 30);
+    EXPECT_EQ(st->sent[8][1], 0x64);
+    EXPECT_EQ(st->sent[9][1], 0x65);
+    EXPECT_EQ(st->sent[9][5], 10); EXPECT_EQ(st->sent[9][6], 20); EXPECT_EQ(st->sent[9][7], 30);
+    EXPECT_EQ(st->sent[10][1], 0x65);
     for (const auto& p : st->sent) EXPECT_TRUE(AllowedHeader(p[1])) << "header " << int(p[1]);
 }
 

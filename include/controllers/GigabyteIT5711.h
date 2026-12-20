@@ -16,8 +16,11 @@
 // Gigabyte X870E AORUS PRO X3D ICE, ITE IT5711 RGB Fusion 2 controller
 // VID:PID 048D:5711
 //
-// Lighting only, onboard zones only (I/O cover and chipset accent). The ARGB
-// and 12 V RGB headers are never written, so whatever is plugged into them
+// Lighting only, onboard zones only (I/O cover and chipset accent). Each colour
+// is sent both as a static effect and as direct per-LED data, because the
+// onboard strips show one or the other depending on the mode another app
+// (such as Gigabyte Control Center) left them in. The ARGB and 12 V RGB
+// headers are never written, so whatever is plugged into them
 // keeps its current lighting. Nothing is saved to the controller's flash.
 //
 // Nothing is sent unless HardwareOutput::Enabled() (CLI --live, GUI checkbox).
@@ -67,6 +70,7 @@ private:
 
     mutable std::mutex mutex_;
     std::unique_ptr<HidTransport> transport_;
+    Fusion2::ByteOrder onboardOrder_[2];
     Status status_;
     Color pending_;
     bool havePending_ = false;

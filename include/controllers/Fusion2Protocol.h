@@ -28,15 +28,28 @@ constexpr uint8_t kCmdApply = 0x28;
 constexpr uint8_t kCmdBeat = 0x31;       // hardware audio-sync mode
 constexpr uint8_t kCmdLampArray = 0x48;  // Windows Dynamic Lighting control
 constexpr uint8_t kCmdGetInfo = 0x60;
+constexpr uint8_t kCmdGetCalibration = 0x61;  // IT5711: byte order of strips 2-5
 
 constexpr uint8_t kEffectStatic = 1;
 constexpr uint8_t kSupportsLampArray = 0x02;  // bit in Info::supportFlags
 
-// One single-colour lighting zone, identified by its LED index (0..10).
+// One lighting zone, identified by its LED index (0..10). Onboard zones on the
+// IT5711 are also small addressable strips: `directHeader` is the packet
+// header for per-LED ("direct") colours, 0 if there is none.
 struct Zone {
     const char* name;
     int ledIndex;
+    uint8_t directHeader;
 };
+
+// Where R, G and B go inside each 3-byte LED of a direct packet.
+struct ByteOrder {
+    uint8_t r = 0, g = 1, b = 2;
+};
+
+// Decode a calibration word (OpenRGB: r = byte 2, g = byte 1, b = byte 0).
+// False unless it is a permutation of 0, 1, 2.
+bool DecodeByteOrder(uint32_t word, ByteOrder& out);
 
 // Onboard (non-header) zones of the X870E AORUS PRO X3D ICE, from OpenRGB's
 // layout 11 for 048D:5711. ARGB headers (D_LED1..3) and the 12 V header
@@ -63,6 +76,18 @@ int ChooseInterface(const std::vector<HidInterfaceInfo>& ifaces);
 
 // "interface 0, page 0xFF89, usage 0x00CC; ..." for log messages.
 std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces);
+
+// Direct (per-LED) colour packets: every LED in `ledCount` set to `c`.
+// 19 LEDs per packet: [0] report id, [1] header, [2..3] byte offset LE,
+// [4] byte count, [5..61] LED bytes.
+std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& c, int ledCount,
+                                                   const ByteOrder& order);
+
+// Byte orders for the two onboard strips from the kCmdGetCalibration reply
+// (cal_strip4 at [12..15], cal_strip5 at [16..19]). Each one that is missing
+// or invalid keeps its default (R, G, B).
+void ParseOnboardCalibration(const std::vector<uint8_t>& report, ByteOrder& onboard1,
+                             ByteOrder& onboard2);
 
 struct Info {
     uint8_t product = 0;

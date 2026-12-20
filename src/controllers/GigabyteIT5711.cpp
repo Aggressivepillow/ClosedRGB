@@ -14,6 +14,9 @@ namespace {
 constexpr auto kMinSendInterval = 33ms;  // ~30 updates per second at most
 constexpr auto kReopenDelay = 5s;        // after a failed open
 constexpr auto kTickInterval = 100ms;
+// LEDs written per onboard strip in direct mode. More than the strips have;
+// the controller ignores the rest.
+constexpr int kOnboardDirectLeds = 32;
 }
 
 GigabyteIT5711::GigabyteIT5711() = default;
@@ -100,6 +103,15 @@ bool GigabyteIT5711::OpenLocked() {
         return false;
     }
 
+    // Byte order of the onboard strips (optional; defaults to R, G, B).
+    onboardOrder_[0] = Fusion2::ByteOrder{};
+    onboardOrder_[1] = Fusion2::ByteOrder{};
+    std::vector<uint8_t> cal;
+    if (t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdGetCalibration)) &&
+        t->GetFeature(Fusion2::kReportId, cal, Fusion2::kPacketSize) >= 20) {
+        Fusion2::ParseOnboardCalibration(cal, onboardOrder_[0], onboardOrder_[1]);
+    }
+
     // Take the lights back from Windows Dynamic Lighting and the audio-sync
     // mode, as OpenRGB does. Neither changes any colour by itself. Unlike
     // OpenRGB there is no reset of all zones: the headers are left alone.
@@ -129,7 +141,17 @@ bool GigabyteIT5711::SendColorLocked(const Color& c) {
     for (const auto& z : zones) {
         if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, c))) return false;
     }
-    return transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)));
+    if (!transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)))) return false;
+
+    // Same colour as direct per-LED data, for strips left in direct mode.
+    for (size_t i = 0; i < zones.size(); ++i) {
+        if (!zones[i].directHeader) continue;
+        const auto& order = onboardOrder_[i < 2 ? i : 0];
+        for (const auto& p : Fusion2::BuildDirectColor(zones[i].directHeader, c, kOnboardDirectLeds, order)) {
+            if (!transport_->SendFeature(p)) return false;
+        }
+    }
+    return true;
 }
 
 void GigabyteIT5711::Tick() {
