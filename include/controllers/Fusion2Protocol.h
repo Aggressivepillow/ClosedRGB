@@ -40,6 +40,17 @@ constexpr uint8_t kSupportsLampArray = 0x02;  // bit in Info::supportFlags
 // A set bit turns that strip's built-in effect off. Bit 0x04 is not a strip.
 constexpr uint8_t kDirectModeAllStrips = 0x01 | 0x02 | 0x08 | 0x10 | 0x20 | 0x40;
 
+// LED_C, the 12 V RGB header (idx 4, effect register 0x24): never written.
+constexpr int kLedCIndex = 4;
+
+// Zone reset packets OpenRGB's ResetController sends (CC <reg> 00 00 for
+// 0x20..0x27 and 0x90..0x92), minus LED_C's 0x24. This clears any stored
+// effect, including a whole-board rainbow wave on idx 2, from every zone.
+std::vector<std::vector<uint8_t>> BuildZoneResets();
+
+// Apply mask for those resets: idx 0-10 except LED_C (OpenRGB: FF 07).
+constexpr uint32_t kResetApplyMask = 0x7FFu & ~(1u << kLedCIndex);
+
 // One lighting zone, identified by its LED index (0..10). Every zone ClosedRGB
 // drives is also an addressable strip: `directHeader` is the packet header for
 // per-LED ("direct") colours, `calSlot` picks its R/G/B order (0-5, OpenRGB

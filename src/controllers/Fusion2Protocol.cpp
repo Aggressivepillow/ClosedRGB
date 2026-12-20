@@ -74,6 +74,16 @@ std::vector<uint8_t> BuildStaticEffect(int ledIndex, const Color& c, uint8_t bri
     return p;
 }
 
+std::vector<std::vector<uint8_t>> BuildZoneResets() {
+    std::vector<std::vector<uint8_t>> out;
+    for (int idx = 0; idx <= 10; ++idx) {
+        if (idx == kLedCIndex) continue;
+        const uint8_t reg = static_cast<uint8_t>(idx < 8 ? 0x20 + idx : 0x90 + (idx - 8));
+        out.push_back(BuildCommand(reg, 0, 0));
+    }
+    return out;
+}
+
 std::vector<uint8_t> BuildApply(uint32_t mask) {
     std::vector<uint8_t> p(kPacketSize, 0);
     p[0] = kReportId;

@@ -121,6 +121,13 @@ bool GigabyteIT5711::OpenLocked() {
     }
     t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdBeat, 0));
 
+    // Clear every stored effect except LED_C's, as OpenRGB does on start. A
+    // cold boot can bring back a whole-board rainbow wave (idx 2) that
+    // overrides the header colours; the static effects ClosedRGB writes next
+    // cannot replace it. Live state only, nothing is saved.
+    for (const auto& p : Fusion2::BuildZoneResets()) t->SendFeature(p);
+    t->SendFeature(Fusion2::BuildApply(Fusion2::kResetApplyMask));
+
     // Switch the addressable strips to direct (per-LED) mode, as OpenRGB does
     // before every direct write. After a cold boot with no Gigabyte software
     // the strips run their built-in rainbow and ignore direct colours. This
