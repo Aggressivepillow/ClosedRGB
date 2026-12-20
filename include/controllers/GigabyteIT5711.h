@@ -27,6 +27,15 @@
 // Nothing is sent unless HardwareOutput::Enabled() (CLI --live, GUI checkbox).
 class GigabyteIT5711 : public RGBDevice {
 public:
+    // Colours for the onboard strips (I/O cover, chipset accent), set through
+    // the separate GigabyteIT5711Onboard device. Until it gets a colour, the
+    // onboard strips show the headers' colours.
+    struct OnboardSink {
+        std::mutex mutex;
+        std::vector<Color> pending;
+        bool dirty = false;
+    };
+
     using TransportFactory = std::function<std::unique_ptr<HidTransport>()>;
 
     GigabyteIT5711();
@@ -34,6 +43,8 @@ public:
     explicit GigabyteIT5711(TransportFactory factory);
     ~GigabyteIT5711() override;
 
+    // The three ARGB headers (GPU lights and fan on the owner's PC). The name
+    // is kept from when this device drove every zone, so saved settings match.
     std::string GetName() const override { return "X870E AORUS PRO X3D ICE"; }
     std::string GetType() const override { return "Motherboard"; }
 
@@ -57,6 +68,9 @@ public:
     };
     Status GetStatus() const;
 
+    std::shared_ptr<OnboardSink> Onboard() const { return onboard_; }
+    bool Connected() const { return connected_; }
+
     // Send any pending colour now (normally done by the background thread,
     // which SetColor wakes).
     void Tick();
@@ -67,8 +81,9 @@ public:
 private:
     bool OpenLocked();
     void CloseLocked();
-    bool SendLocked(const std::vector<Color>& pattern);
-    bool EffectDueLocked(const Color& first) const;
+    // Empty pattern = leave that group of zones alone this time.
+    bool SendLocked(const std::vector<Color>& headers, const std::vector<Color>& onboard);
+    bool EffectDueLocked(int group, const Color& first) const;
     void PublishLocked();
     void ThreadMain();
 
@@ -90,12 +105,36 @@ private:
     std::chrono::steady_clock::time_point lastSend_{};
     // Effect packets (for strips in effect mode) go out at most once a second
     // so animations only stream direct data; under mutex_.
-    bool effectSent_ = false;
-    Color lastEffectColor_;
-    std::chrono::steady_clock::time_point lastEffectSend_{};
+    // Per group: 0 = headers, 1 = onboard strips.
+    bool effectSent_[2] = {false, false};
+    Color lastEffectColor_[2];
+    std::chrono::steady_clock::time_point lastEffectSend_[2]{};
+    std::shared_ptr<OnboardSink> onboard_ = std::make_shared<OnboardSink>();
     std::chrono::steady_clock::time_point lastOpenAttempt_{};
 
     std::thread thread_;
     std::condition_variable cv_;
     bool stop_ = false;
+};
+
+// The board's onboard LEDs (I/O cover and chipset accent) as their own
+// device, so they can have their own colour and brightness. Sent by the
+// GigabyteIT5711 it was created from (which may be destroyed first: the
+// shared sink keeps this safe).
+class GigabyteIT5711Onboard : public RGBDevice {
+public:
+    GigabyteIT5711Onboard(std::shared_ptr<GigabyteIT5711::OnboardSink> sink, bool simulated)
+        : sink_(std::move(sink)), simulated_(simulated) {}
+
+    std::string GetName() const override { return "X870E onboard LEDs (chipset)"; }
+    std::string GetType() const override { return "Motherboard"; }
+    bool IsSimulated() const override { return simulated_; }
+    void SetColor(uint8_t r, uint8_t g, uint8_t b) override { SetPattern({Color(r, g, b)}); }
+    void SetPattern(const std::vector<Color>& colors) override;
+    bool SupportsPattern() const override { return true; }
+    void SetMode(const std::string&) override {}
+
+private:
+    std::shared_ptr<GigabyteIT5711::OnboardSink> sink_;
+    bool simulated_;
 };

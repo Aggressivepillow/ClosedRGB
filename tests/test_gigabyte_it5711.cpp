@@ -350,3 +350,55 @@ TEST(GigabyteIT5711Device, NoInfoReplyMeansNoColorWrites) {
     ASSERT_EQ(st->sent.size(), 1u);
     EXPECT_EQ(st->sent[0][1], F2::kCmdGetInfo);
 }
+
+TEST(GigabyteIT5711Device, OnboardLedsCanHaveTheirOwnColour) {
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        GigabyteIT5711Onboard onboard(dev.Onboard(), dev.IsSimulated());
+        EXPECT_EQ(onboard.GetName(), "X870E onboard LEDs (chipset)");
+        EXPECT_TRUE(onboard.SupportsPattern());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(10, 0, 0);       // headers
+        onboard.SetColor(0, 0, 200);  // I/O cover + chipset
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        HardwareOutput::SetEnabled(false);
+    }
+    bool sawHeader = false, sawOnboard = false;
+    for (const auto& p : st->sent) {
+        EXPECT_TRUE(AllowedHeader(p[1])) << int(p[1]);
+        if (p[1] >= 0x25 && p[1] <= 0x27) {  // header effects: B,G,R at 14..16
+            EXPECT_EQ(p[16], 10);
+            EXPECT_EQ(p[14], 0);
+            sawHeader = true;
+        }
+        if (p[1] == 0x91 || p[1] == 0x92) {  // I/O cover, chipset effects
+            EXPECT_EQ(p[14], 200);
+            EXPECT_EQ(p[16], 0);
+            sawOnboard = true;
+        }
+    }
+    EXPECT_TRUE(sawHeader);
+    EXPECT_TRUE(sawOnboard);
+}
+
+TEST(GigabyteIT5711Device, OnboardFollowsHeadersUntilSetSeparately) {
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(0, 50, 0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        HardwareOutput::SetEnabled(false);
+    }
+    bool sawOnboard = false;
+    for (const auto& p : st->sent) {
+        if (p[1] == 0x91 || p[1] == 0x92) {
+            EXPECT_EQ(p[15], 50);
+            sawOnboard = true;
+        }
+    }
+    EXPECT_TRUE(sawOnboard);
+}

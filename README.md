@@ -7,8 +7,9 @@ GPL-2.0. No OpenRGB process required at runtime.
 - **Corsair Commander Core XT: lighting works** (self-test passed on the real device), and every
   fan/pump port is kept at a fixed 100%. Nothing is sent until you turn on hardware output
   (`--live` in the CLI, "Send to hardware" in the GUI). No Corsair software (iCUE) is needed.
-- **Gigabyte IT5711: lighting** for the three ARGB headers, the I/O cover and the chipset
-  accent: one colour, or a per-LED pattern / slowly circling colours (`--pattern`, `--spin`).
+- **Gigabyte IT5711: lighting** for the three ARGB headers ("X870E AORUS PRO X3D ICE") and,
+  as a separate device with its own colour and brightness, the I/O cover and chipset accent
+  ("X870E onboard LEDs (chipset)"): one colour, or a per-LED pattern / slowly circling colours (`--pattern`, `--spin`).
   Confirmed on the real board. The 12 V RGB header is never written.
 - G.Skill RAM (ENE, SMBus via PawnIO, Administrator): `--ram-scan` finds the ENE chips
   read-only; `--ram-test` (`tools/run_ram_test.bat`) lights them per LED. Writes go only to
@@ -56,7 +57,7 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 
 ### Restore lighting at Windows login
 Double-click `tools/install_startup.bat`: it builds ClosedRGB, asks for the theme (pump fades
-white/purple/turquoise; motherboard, fan and GPU lights at 45% and RAM at 20% slowly circle
+white/purple/turquoise; fan and GPU lights at 45%, chipset at 100% and RAM at 20% slowly circle
 purple/white/baby blue) or one colour for everything, saves it, and starts `ClosedRGB_Background.exe` (no
 window) now and at every login. Windows asks once for Administrator rights: the program is then
 installed to `%ProgramFiles%\ClosedRGB` and started by a `ClosedRGB` scheduled task with highest

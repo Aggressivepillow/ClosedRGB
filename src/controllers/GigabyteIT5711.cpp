@@ -133,29 +133,48 @@ void GigabyteIT5711::CloseLocked() {
     // The board keeps showing the last colour; nothing needs restoring.
     transport_.reset();
     status_.live = false;
-    effectSent_ = false;
+    effectSent_[0] = effectSent_[1] = false;
 }
 
-bool GigabyteIT5711::EffectDueLocked(const Color& first) const {
-    if (!effectSent_) return true;
-    return first != lastEffectColor_ && Clock::now() - lastEffectSend_ >= kEffectInterval;
+namespace {
+// Headers have LED indexes 5-7; the onboard strips 9 and 10.
+int GroupOf(const Fusion2::Zone& z) { return z.ledIndex < 8 ? 0 : 1; }
+}  // namespace
+
+bool GigabyteIT5711::EffectDueLocked(int group, const Color& first) const {
+    if (!effectSent_[group]) return true;
+    return first != lastEffectColor_[group] && Clock::now() - lastEffectSend_[group] >= kEffectInterval;
 }
 
-bool GigabyteIT5711::SendLocked(const std::vector<Color>& pattern) {
+bool GigabyteIT5711::SendLocked(const std::vector<Color>& headers, const std::vector<Color>& onboard) {
     const auto& zones = Fusion2::LightingZones();
-    const Color& first = pattern.front();
-    if (EffectDueLocked(first)) {
+    const std::vector<Color>* patterns[2] = {&headers, &onboard};
+
+    std::vector<Fusion2::Zone> applied;
+    bool sentEffect[2] = {false, false};
+    for (int g = 0; g < 2; ++g) {
+        if (patterns[g]->empty() || !EffectDueLocked(g, patterns[g]->front())) continue;
         for (const auto& z : zones) {
-            if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, first))) return false;
+            if (GroupOf(z) != g) continue;
+            if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, patterns[g]->front()))) return false;
+            applied.push_back(z);
         }
-        if (!transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)))) return false;
-        effectSent_ = true;
-        lastEffectColor_ = first;
-        lastEffectSend_ = Clock::now();
+        sentEffect[g] = true;
+    }
+    if (!applied.empty()) {
+        if (!transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(applied)))) return false;
+        for (int g = 0; g < 2; ++g) {
+            if (!sentEffect[g]) continue;
+            effectSent_[g] = true;
+            lastEffectColor_[g] = patterns[g]->front();
+            lastEffectSend_[g] = Clock::now();
+        }
     }
 
     // Same colours as direct per-LED data, for strips left in direct mode.
     for (const auto& z : zones) {
+        const auto& pattern = *patterns[GroupOf(z)];
+        if (pattern.empty()) continue;
         const auto& order = order_[z.calSlot >= 0 && z.calSlot < 6 ? z.calSlot : 0];
         for (const auto& p : Fusion2::BuildDirectPattern(z.directHeader, pattern, z.directLeds, order)) {
             if (!transport_->SendFeature(p)) return false;
@@ -178,28 +197,48 @@ void GigabyteIT5711::Tick() {
     }
     if (Clock::now() - lastSend_ < kMinSendInterval) return;
 
-    std::vector<Color> c;
+    std::vector<Color> c;  // headers
+    bool headersDirty = false;
     {
         std::lock_guard<std::mutex> state(stateMutex_);
-        if (!havePending_ || pending_.empty()) return;
-        c = pending_;
-        // Nothing new, unless a throttled effect colour is still to send.
-        if (!pendingDirty_ && !(transport_ && EffectDueLocked(c.front()))) return;
+        if (havePending_) c = pending_;
+        headersDirty = pendingDirty_;
     }
+    std::vector<Color> o;  // onboard; empty = same as the headers
+    bool onboardDirty = false;
+    {
+        std::lock_guard<std::mutex> lk(onboard_->mutex);
+        o = onboard_->pending;
+        onboardDirty = onboard_->dirty;
+    }
+    const bool onboardOwn = !o.empty();
+    if (!onboardOwn) {
+        o = c;
+        onboardDirty = headersDirty;
+    }
+    if (c.empty() && o.empty()) return;
+    // Nothing new, unless a throttled effect colour is still to send.
+    const bool effectDue = transport_ && ((!c.empty() && EffectDueLocked(0, c.front())) ||
+                                          (!o.empty() && EffectDueLocked(1, o.front())));
+    if (!headersDirty && !onboardDirty && !effectDue) return;
     if (!OpenLocked()) {
         PublishLocked();
         return;
     }
 
     lastSend_ = Clock::now();
-    if (SendLocked(c)) {
+    if (SendLocked(c, o)) {
         {
             std::lock_guard<std::mutex> state(stateMutex_);
             if (pending_ == c) pendingDirty_ = false;  // a newer colour stays pending
         }
+        if (onboardOwn) {
+            std::lock_guard<std::mutex> lk(onboard_->mutex);
+            if (onboard_->pending == o) onboard_->dirty = false;
+        }
         status_.colorsSent += 1;
         status_.lastColor.clear();
-        for (const auto& col : c) status_.lastColor += (status_.lastColor.empty() ? "" : " ") + col.ToHex();
+        for (const auto& col : (c.empty() ? o : c)) status_.lastColor += (status_.lastColor.empty() ? "" : " ") + col.ToHex();
     } else {
         status_.lastError = "write to the controller failed";
         LOG_ERROR("Gigabyte IT5711: " << status_.lastError << "; will reconnect");
@@ -256,4 +295,12 @@ void GigabyteIT5711::SetEffect(const Effect& effect) {
 GigabyteIT5711::Status GigabyteIT5711::GetStatus() const {
     std::lock_guard<std::mutex> state(stateMutex_);
     return published_;
+}
+
+void GigabyteIT5711Onboard::SetPattern(const std::vector<Color>& colors) {
+    if (colors.empty()) return;
+    std::lock_guard<std::mutex> lk(sink_->mutex);
+    if (sink_->pending == colors) return;
+    sink_->pending = colors;
+    sink_->dirty = true;
 }
