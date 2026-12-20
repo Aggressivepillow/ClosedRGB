@@ -39,9 +39,18 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 ## Run
 
 ```bash
-./build/ClosedRGB_CLI [--verbose] [--live]
+./build/ClosedRGB_CLI [--verbose] [--live] [--color #RRGGBB [--save]] [--background]
 ./build/ClosedRGB_GUI
 ```
+
+### Restore lighting at Windows login
+Double-click `tools/install_startup.bat`: it builds ClosedRGB, asks for one colour, saves it for
+every device, and starts `ClosedRGB_Background.exe` (no window) now and at every login. Run it
+again to change the colour; `tools/remove_startup.bat` undoes it. No admin rights needed. The log
+is `%APPDATA%\ClosedRGB\background.log`. Don't run the GUI or CLI with `--live` at the same
+time (they would fight over the devices); `run_selftest.bat` pauses it for you.
+
+Same thing by hand: `ClosedRGB_CLI --color #FFFFFF --save`, then `ClosedRGB_CLI --background`.
 
 CLI commands: `list`, `color`, `hex`, `effect`, `effects`, `profile save|load`, `screen`,
 `save`, `load`, `detect`, `status`, `help`. Effect names with spaces work as typed (`effect Color Cycle`).

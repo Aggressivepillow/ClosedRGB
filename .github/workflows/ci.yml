@@ -56,6 +56,10 @@ jobs:
         run: |
           if [ -x build/ClosedRGB_CLI ]; then cli=build/ClosedRGB_CLI; else cli=build/Release/ClosedRGB_CLI.exe; fi
           "$cli" --selftest
+          "$cli" --color '#123456' --save
+          grep -q ',18,52,86,' "$CLOSEDRGB_CONFIG_DIR/defaults.cfg"
+          if "$cli" --color nothex --save; then echo "bad colour accepted"; exit 1; fi
+          rc=0; timeout -k 2 -s INT 3 "$cli" --background || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 124 ] || [ $rc -eq 137 ]
           printf 'list\neffect Color Cycle\neffect 9 x\ncolor 300 1 1\nhex zzz\nprofile save ../x\nprofile save CI Test\nprofile load CI Test\nstatus\nquit\n' | "$cli"
 
   sanitizers:
