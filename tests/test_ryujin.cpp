@@ -19,6 +19,7 @@ struct FakeRyujinState {
     std::vector<std::vector<uint8_t>> queued;  // replies waiting to be read
     bool failWrites = false;
     bool foreignReplyFirst = false;  // simulate Armoury Crate's reply sneaking in
+    bool silentStream = false;       // no answer to the stream announcement
     int opens = 0;
 };
 
@@ -41,6 +42,8 @@ public:
             const char fw[] = "AURJ1-S750-0104";
             for (size_t i = 0; i + 1 < sizeof(fw); ++i) r[3 + i] = static_cast<uint8_t>(fw[i]);
             st_->queued.push_back(r);
+        } else if (f[1] == R::kStreamTransfer && !st_->silentStream) {
+            st_->queued.push_back(Reply(f[1]));
         } else if (f[1] == R::kGetCooler) {
             auto r = Reply(f[1]);
             r[3] = 31; r[4] = 5;                // 31.5 C
@@ -360,6 +363,12 @@ TEST(RyujinStream, RefusesWrongSizeAndReportsBulkFailure) {
     EXPECT_TRUE(hidSt->sent.empty());
     bulkSt->fail = true;
     std::string trace;
+    hidSt->silentStream = true;  // no EC 7F answer: no bulk data is sent
+    EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {true, 0}, &trace));
+    EXPECT_TRUE(bulkSt->writes.empty());
+    EXPECT_NE(trace.find("no answer"), std::string::npos) << trace;
+    hidSt->silentStream = false;
+    trace.clear();
     EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {true, 0}, &trace));
     EXPECT_NE(trace.find("chunk 0 failed"), std::string::npos) << trace;
     bulkSt->fail = false;

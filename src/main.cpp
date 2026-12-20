@@ -485,58 +485,31 @@ int RunLcdStreamTest() {
     report << "Live mode: " << (started ? "sent" : "FAILED") << "\n" << log;
     if (!started) return finish(1);
 
-    // The live-stream framing is only partly documented, so try a few ways,
-    // two frames each, and note exactly where the cooler refuses. The first
-    // way that delivers whole frames then runs for ~10 s at 5 fps.
-    struct Way {
-        const char* name;
-        RyujinStream::Options opt;
-    };
-    const Way ways[] = {
-        {"A: announce every frame", {true, 0}},
-        {"B: announce every frame, wait for events after each chunk", {true, 300}},
-        {"C: announce once, frames back to back", {false, 0}},
-    };
-    const Way* working = nullptr;
-    int frameNo = 0;
-    for (const auto& w : ways) {
-        std::string trace;
-        int ok = 0;
-        for (int i = 0; i < 2; ++i) {
-            RyujinStream::Options opt = w.opt;
-            if (!opt.announce && i == 0) opt.announce = true;  // C still announces the first frame
-            if (stream.SendFrame(TestCard(host.cpuC, host.gpuC, ++frameNo).Bgr(), opt, &trace)) ++ok;
-            else break;
-        }
-        report << "Way " << w.name << ": " << ok << "/2 frames\n" << trace;
-        if (ok == 2) {
-            working = &w;
-            break;
-        }
-    }
-
+    // ~12 s at 5 fps. The first 3 frames and any failure are traced.
     int sent = 0, failed = 0;
+    std::string trace;
     const auto t0 = std::chrono::steady_clock::now();
-    if (working) {
-        for (int frame = 1; frame <= 50; ++frame) {  // 10 s at 5 fps
-            if (frame % 5 == 0) host = sensors->Read();
-            std::this_thread::sleep_until(t0 + std::chrono::milliseconds(200 * (frame - 1)));
-            RyujinStream::Options opt = working->opt;
-            if (stream.SendFrame(TestCard(host.cpuC, host.gpuC, ++frameNo).Bgr(), opt, nullptr)) {
-                ++sent;
-            } else if (++failed >= 3) {
-                break;
-            }
-            if (frame % 25 == 0) std::cout << "  " << sent << " frames sent" << std::endl;
+    for (int frame = 1; frame <= 60; ++frame) {
+        if (frame % 5 == 0) host = sensors->Read();
+        std::this_thread::sleep_until(t0 + std::chrono::milliseconds(200 * (frame - 1)));
+        std::string one;
+        if (stream.SendFrame(TestCard(host.cpuC, host.gpuC, frame).Bgr(), {}, &one)) {
+            ++sent;
+            if (frame <= 3) trace += "Frame " + std::to_string(frame) + ":\n" + one;
+        } else {
+            trace += "Frame " + std::to_string(frame) + " FAILED:\n" + one;
+            if (++failed >= 3) break;
         }
+        if (frame % 20 == 0) std::cout << "  " << sent << " frames sent" << std::endl;
     }
+    report << trace;
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     report << "Frames sent: " << sent << ", failed: " << failed << ", bulk writes: " << stream.Chunks() << ", "
            << ms << " ms\n";
     log.clear();
     const bool back = stream.Stop(log);
     report << "Back to ROG animation: " << (back ? "sent" : "FAILED") << "\n" << log;
-    return finish(sent >= 40 ? 0 : 1);
+    return finish(sent >= 50 ? 0 : 1);
 }
 
 // Only one background instance at a time (Windows: named mutex). Returns

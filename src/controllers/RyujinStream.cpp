@@ -160,7 +160,30 @@ bool RyujinStream::Start(std::string& log) { return SendHid(RyujinII::BuildLiveS
 
 bool RyujinStream::SendFrame(const std::vector<uint8_t>& bgr, const Options& opt, std::string* trace) {
     if (!bulk_ || bgr.size() != RyujinII::kStreamFrameBytes) return false;
-    if (opt.announce && !SendHid(RyujinII::BuildStreamStart(), trace, 150)) return false;
+    if (opt.announce) {
+        // The cooler must answer the announcement (EC 7F ...) before it takes
+        // the frame: without waiting, it refused the bulk data after 6 chunks.
+        const auto announce = RyujinII::BuildStreamStart();
+        if (!RyujinII::AllowedFrame(announce) || !hid_->Write(announce)) {
+            if (trace) *trace += "  announce: HID write failed\n";
+            return false;
+        }
+        std::vector<uint8_t> r;
+        bool answered = false;
+        std::string other;
+        for (int i = 0; i < 8 && !answered; ++i) {
+            const int n = hid_->Read(r, RyujinII::kReportSize, 500);
+            if (n <= 0) break;
+            if (r.size() >= 2 && r[0] == RyujinII::kReportId && r[1] == RyujinII::kStreamTransfer) answered = true;
+            else other += (other.empty() ? "" : " | ") + RyujinII::Hex(r, 8);
+        }
+        if (trace) {
+            *trace += "  announce -> " + (answered ? RyujinII::Hex(r, 10) : std::string("(no answer)"));
+            if (!other.empty()) *trace += "; other: " + other;
+            *trace += "\n";
+        }
+        if (!answered) return false;
+    }
     // 4096-byte writes, the last one of exact length (230400 = 56 x 4096 + 1024).
     int events = 0;
     std::string firstEvents;
@@ -184,11 +207,13 @@ bool RyujinStream::SendFrame(const std::vector<uint8_t>& bgr, const Options& opt
             }
         }
     }
+    // Collect the cooler's end-of-frame event (EE 20 ...) so input reports
+    // don't pile up.
+    const std::string after = Drain(trace ? 50 : 0, 4);
     if (trace) {
         *trace += "  frame complete";
         if (opt.eventWaitMs > 0) *trace += ", " + std::to_string(events) + " events: " + firstEvents;
-        const std::string ev = Drain(50, 4);
-        if (!ev.empty()) *trace += "; after: " + ev;
+        if (!after.empty()) *trace += "; after: " + after;
         *trace += "\n";
     }
     return true;
