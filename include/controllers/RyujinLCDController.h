@@ -78,6 +78,11 @@ public:
     void SetScreenMode(ScreenMode mode);
     void SetTextOutput(bool on) { SetScreenMode(on ? ScreenMode::Text : ScreenMode::Off); }
     static ScreenMode ConfiguredScreenMode();  // ryujin-lcd.txt: off / text / stream
+    static bool SaveScreenMode(ScreenMode mode);
+    // Re-read ryujin-lcd.txt every few seconds (on for a real cooler found by
+    // Detect; the GUI turns it off so it never drives the screen itself).
+    void SetFollowSettings(bool follow);
+    ScreenMode GetScreenMode() const;
     static bool ParseScreenMode(const std::string& text, ScreenMode& out);
     void SetHostSensors(std::shared_ptr<HostSensors> sensors);
     using BulkFactory = std::function<std::unique_ptr<BulkOut>(std::string& error)>;
@@ -124,6 +129,8 @@ private:
     std::unique_ptr<HidTransport> transport_;
     bool textModeSet_ = false;
     ScreenMode mode_ = ScreenMode::Text;
+    bool followSettings_ = false;
+    std::chrono::steady_clock::time_point lastModeCheck_{};
     std::shared_ptr<HostSensors> hostSensors_;
     BulkFactory bulkFactory_;
     std::unique_ptr<RyujinStream> stream_;

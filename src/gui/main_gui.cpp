@@ -30,6 +30,15 @@
 #include "HardwareOutput.h"
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/GigabyteIT5711.h"
+#include "controllers/RyujinStream.h"
+#include "sensors/HostSensors.h"
+#include "Handover.h"
+
+#include <chrono>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <thread>
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -48,6 +57,58 @@ static void UpdateScreenTexture(const std::vector<uint8_t>& rgb) {
                  0, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
 }
 
+// UI size (owner: "make everything bigger"). Saved in gui.txt as "scale=1.5".
+static float LoadUiScale() {
+    std::ifstream in(Config::ResolveForRead("gui.txt"));
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("scale=", 0) == 0) {
+            const float v = std::strtof(line.c_str() + 6, nullptr);
+            if (v >= 0.75f && v <= 3.0f) return v;
+        }
+    }
+    return 2.0f;  // owner: "scale way up"
+}
+
+static void SaveUiScale(float scale) {
+    std::ofstream out(Config::PathFor("gui.txt"));
+    out << "scale=" << scale << "\n";
+}
+
+// Font and spacing for `scale` (1.0 = 16 px text). Uses the system's UI font
+// when it is there, else ImGui's built-in one. Call between frames.
+static void ApplyUiScale(float scale, bool rebuildTexture) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    const float px = 16.0f * scale;
+    const char* candidates[] = {
+#ifdef _WIN32
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+#endif
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    };
+    ImFont* font = nullptr;
+    for (const char* path : candidates) {
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec)) {
+            font = io.Fonts->AddFontFromFileTTF(path, px);
+            if (font) break;
+        }
+    }
+    if (!font) {
+        ImFontConfig cfg;
+        cfg.SizePixels = px;
+        io.Fonts->AddFontDefault(&cfg);
+    }
+    ImGui::GetStyle() = ImGuiStyle();
+    ThemeManager::ApplyToImGui();
+    ImGui::GetStyle().ScaleAllSizes(scale);
+    if (rebuildTexture) {
+        ImGui_ImplOpenGL3_DestroyFontsTexture();
+        ImGui_ImplOpenGL3_CreateFontsTexture();
+    }
+}
+
 int main(int, char**) {
     Platform::Initialize();
     glfwSetErrorCallback(glfw_error_callback);
@@ -57,7 +118,13 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    GLFWwindow* window = glfwCreateWindow(1200, 800, "ClosedRGB", nullptr, nullptr);
+    float uiScale = LoadUiScale();
+    int winW = static_cast<int>(1000 * uiScale), winH = static_cast<int>(700 * uiScale);
+    if (const GLFWvidmode* mode = glfwGetVideoMode(glfwGetPrimaryMonitor())) {
+        winW = std::min(winW, mode->width * 9 / 10);
+        winH = std::min(winH, mode->height * 85 / 100);
+    }
+    GLFWwindow* window = glfwCreateWindow(winW, winH, "ClosedRGB", nullptr, nullptr);
     if (!window) return 1;
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
@@ -72,11 +139,33 @@ int main(int, char**) {
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init(glsl_version);
+    ApplyUiScale(uiScale, false);  // the font texture is built on the first frame
+    float pendingScale = 0.0f;
 
     DeviceManager manager;
     manager.DetectDevices();
     manager.LoadDefaults();
     manager.ApplyDefaults();
+    // Start from the lighting ClosedRGB applies at login.
+    {
+        const std::string startup = Config::ProfilePath("Startup", true);
+        std::error_code ec;
+        if (std::filesystem::exists(startup, ec)) manager.LoadAndApplyProfile(startup);
+    }
+    // The background (startup) copy owns the Ryujin screen and the RAM; the
+    // GUI only previews the screen and edits its setting.
+    auto leaveScreenToStartupCopy = [&manager] {
+        for (const auto& d : manager.GetDevices()) {
+            if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                lcd->SetFollowSettings(false);
+                lcd->SetScreenMode(RyujinLCDController::ScreenMode::Off);
+            }
+        }
+    };
+    leaveScreenToStartupCopy();
+    auto hostSensors = HostSensors::Open();
+    int screenModeIndex = static_cast<int>(RyujinLCDController::ConfiguredScreenMode());
+    std::string statusLine;
 
     SyncManager sync;
     StubAudioSource audioStub;
@@ -93,13 +182,11 @@ int main(int, char**) {
     int selected = -1;
     std::set<int> multiSelected;
     bool applyToSelectedOnly = false;
-    bool autoUpdateScreen = true;
     bool autoUpdateEffects = true;
     bool loadLastOnStartup = !lastProfile.empty();
     bool darkTheme = true;
     bool useAudioReactive = false;
     bool useStatMapping = false;
-    double lastScreenUpdate = 0.0;
     double lastAudioUpdate = 0.0;
 
     auto effects = EffectManager::GetBuiltInEffects();
@@ -156,6 +243,12 @@ int main(int, char**) {
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+        if (pendingScale > 0.0f) {
+            uiScale = pendingScale;
+            pendingScale = 0.0f;
+            ApplyUiScale(uiScale, true);
+            SaveUiScale(uiScale);
+        }
 
         if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
             HotkeyManager::Process("F1");
@@ -175,6 +268,7 @@ int main(int, char**) {
         ImGui::SameLine();
         if (ImGui::Button("Rescan")) {
             manager.DetectDevices();
+            leaveScreenToStartupCopy();
             selected = -1;
             multiSelected.clear();
         }
@@ -191,9 +285,28 @@ int main(int, char**) {
         if (ImGui::Button(showLog ? "Hide Log" : "Show Log")) {
             showLog = !showLog;
         }
+        ImGui::SameLine();
+        {
+            static const float kSizes[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f};
+            char label[16];
+            std::snprintf(label, sizeof(label), "%d%%", static_cast<int>(uiScale * 100 + 0.5f));
+            ImGui::SetNextItemWidth(110 * uiScale);
+            if (ImGui::BeginCombo("UI size", label)) {
+                for (float v : kSizes) {
+                    char item[16];
+                    std::snprintf(item, sizeof(item), "%d%%", static_cast<int>(v * 100 + 0.5f));
+                    if (ImGui::Selectable(item, v == uiScale)) pendingScale = v;
+                }
+                ImGui::EndCombo();
+            }
+        }
+        if (!statusLine.empty()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", statusLine.c_str());
+        }
         ImGui::Separator();
 
-        ImGui::BeginChild("devices", ImVec2(420, 0), true);
+        ImGui::BeginChild("devices", ImVec2(460 * uiScale, 0), true);
         ImGui::Text("All Devices");
         ImGui::Checkbox("Apply to selected only", &applyToSelectedOnly);
 
@@ -250,12 +363,31 @@ int main(int, char**) {
         ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
         bool liveOutput = HardwareOutput::Enabled();
         if (ImGui::Checkbox("Send to hardware", &liveOutput)) {
-            HardwareOutput::SetEnabled(liveOutput);
+            if (liveOutput) {
+                // Ask the background copy to pause its USB lighting first.
+                Handover::SetGuiHasLighting(true);
+                std::this_thread::sleep_for(std::chrono::milliseconds(800));
+                HardwareOutput::SetEnabled(true);
+            } else {
+                HardwareOutput::SetEnabled(false);
+                Handover::SetGuiHasLighting(false);  // the background restores the startup lighting
+            }
             LOG_INFO("Hardware output " << (liveOutput ? "ON" : "OFF (dry run)"));
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Off: devices are detected but nothing is sent.\n"
-                              "On: lighting is sent to supported devices (Commander Core XT).");
+            ImGui::SetTooltip("Off: preview only; ClosedRGB's startup copy keeps your lights.\n"
+                              "On: the GUI drives the Commander (pump) and motherboard lighting live;\n"
+                              "the startup copy pauses them and takes over again when you untick this.\n"
+                              "RAM and the Ryujin screen always stay with the startup copy.");
+        }
+        if (ImGui::Button("Save as startup lighting")) {
+            const bool ok = manager.SaveProfile(Config::ProfilePath("Startup", false), "Startup");
+            statusLine = ok ? "Saved: ClosedRGB's startup copy applies it within a few seconds."
+                            : "Could not save the startup lighting.";
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Make the current colours and effects what ClosedRGB shows at every login\n"
+                              "(including the RAM). The running startup copy picks it up right away.");
         }
 
         ImGui::Spacing();
@@ -454,7 +586,40 @@ int main(int, char**) {
         ImGui::SameLine();
 
         ImGui::BeginChild("preview", ImVec2(0, 0), true);
-        ImGui::Text("Ryujin II Screen");
+        ImGui::Text("Ryujin Screen");
+        {
+            const char* modes[] = {"Off (leave it to other programs)", "Text page", "ClosedRGB live screen"};
+            ImGui::SetNextItemWidth(300 * uiScale);
+            if (ImGui::Combo("On the cooler", &screenModeIndex, modes, 3)) {
+                const auto m = static_cast<RyujinLCDController::ScreenMode>(screenModeIndex);
+                statusLine = RyujinLCDController::SaveScreenMode(m)
+                                 ? "Ryujin setting saved: the startup copy switches within a few seconds."
+                                 : "Could not save the Ryujin setting.";
+            }
+        }
+        static double lastLivePreview = -10.0;
+        if (glfwGetTime() - lastLivePreview > 1.0) {
+            lastLivePreview = glfwGetTime();
+            const HostReadings host = hostSensors->Read();
+            const std::time_t t = std::time(nullptr);
+            std::tm local{};
+#ifdef _WIN32
+            localtime_s(&local, &t);
+#else
+            localtime_r(&t, &local);
+#endif
+            UpdateScreenTexture(StatsScreen(host, local).Rgb());
+        }
+        if (screenTexture != 0) {
+            ImGui::Image((ImTextureID)(intptr_t)screenTexture,
+                         ImVec2(ScreenRenderer::Width * uiScale, ScreenRenderer::Height * uiScale));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Preview. The CPU temperature needs Administrator rights, so it may show -- here; "
+                               "the cooler itself shows it.");
+            ImGui::PopStyleColor();
+        }
+        ImGui::Spacing();
+        if (ImGui::CollapsingHeader("Older screen layouts (software preview only, not sent to the cooler)")) {
 
         if (ImGui::BeginCombo("Layout", ScreenLayoutManager::GetName(layouts[currentLayout]).c_str())) {
             for (int i = 0; i < static_cast<int>(layouts.size()); ++i) {
@@ -622,27 +787,9 @@ int main(int, char**) {
             }
         }
 
-        ImGui::Checkbox("Auto update screen", &autoUpdateScreen);
-        ImGui::SameLine();
-        if (ImGui::Button("Update Now")) {
-            for (const auto& d : devices) {
-                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                    lcd->UpdateScreen();
-                    UpdateScreenTexture(lcd->GetLastFrame());
-                }
-            }
-        }
+        }  // older layouts
 
         double now = glfwGetTime();
-        if (autoUpdateScreen && (now - lastScreenUpdate) > 1.0) {
-            for (const auto& d : devices) {
-                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                    lcd->UpdateScreen();
-                    UpdateScreenTexture(lcd->GetLastFrame());
-                }
-            }
-            lastScreenUpdate = now;
-        }
 
         if (useAudioReactive && (now - lastAudioUpdate) > 0.05) {
             Color c = audioEffect.Update(0.05f);
@@ -667,18 +814,11 @@ int main(int, char**) {
 
         sync.Advance(0.016f);
 
-        if (screenTexture != 0) {
-            ImGui::Image((ImTextureID)(intptr_t)screenTexture,
-                         ImVec2(ScreenRenderer::Width * 1.2f, ScreenRenderer::Height * 1.2f));
-        } else {
-            ImGui::TextDisabled("No frame yet");
-        }
-
         if (showLog) {
             ImGui::Separator();
             ImGui::Text("Log");
             auto lines = LogBuffer::GetRecent(30);
-            ImGui::BeginChild("logview", ImVec2(0, 150), true);
+            ImGui::BeginChild("logview", ImVec2(0, 150 * uiScale), true);
             for (const auto& line : lines) {
                 ImGui::TextUnformatted(line.c_str());
             }
@@ -703,6 +843,8 @@ int main(int, char**) {
         glfwSwapBuffers(window);
     }
 
+    HardwareOutput::SetEnabled(false);
+    Handover::SetGuiHasLighting(false);
     if (screenTexture) glDeleteTextures(1, &screenTexture);
 
     ImGui_ImplOpenGL3_Shutdown();

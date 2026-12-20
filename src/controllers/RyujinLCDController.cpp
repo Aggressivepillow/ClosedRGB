@@ -91,6 +91,7 @@ bool RyujinLCDController::Detect() {
             modelName_ = m.name;
             simulated_ = false;
             mode_ = ConfiguredScreenMode();
+            followSettings_ = true;
             LOG_INFO(m.name << " found (0B05:" << std::hex << m.pid << std::dec << "). Screen: "
                             << (mode_ == ScreenMode::Stream ? "ClosedRGB live screen"
                                 : mode_ == ScreenMode::Text ? "text page"
@@ -211,6 +212,22 @@ RyujinLCDController::ScreenMode RyujinLCDController::ConfiguredScreenMode() {
     return m;
 }
 
+bool RyujinLCDController::SaveScreenMode(ScreenMode mode) {
+    std::ofstream out(Config::PathFor("ryujin-lcd.txt"));
+    out << (mode == ScreenMode::Stream ? "stream" : mode == ScreenMode::Text ? "text" : "off") << "\n";
+    return static_cast<bool>(out);
+}
+
+void RyujinLCDController::SetFollowSettings(bool follow) {
+    std::lock_guard<std::mutex> io(ioMutex_);
+    followSettings_ = follow;
+}
+
+RyujinLCDController::ScreenMode RyujinLCDController::GetScreenMode() const {
+    std::lock_guard<std::mutex> io(ioMutex_);
+    return mode_;
+}
+
 void RyujinLCDController::SetScreenMode(ScreenMode mode) {
     std::lock_guard<std::mutex> io(ioMutex_);
     mode_ = mode;
@@ -228,6 +245,18 @@ void RyujinLCDController::SetHostSensors(std::shared_ptr<HostSensors> sensors) {
 
 void RyujinLCDController::Tick() {
     std::lock_guard<std::mutex> io(ioMutex_);
+    if (followSettings_) {
+        const auto t = std::chrono::steady_clock::now();
+        if (t - lastModeCheck_ >= std::chrono::seconds(3)) {
+            lastModeCheck_ = t;
+            const ScreenMode m = ConfiguredScreenMode();
+            if (m != mode_) {
+                LOG_INFO("Ryujin screen setting changed to "
+                         << (m == ScreenMode::Stream ? "live screen" : m == ScreenMode::Text ? "text page" : "off"));
+                mode_ = m;
+            }
+        }
+    }
     if (!HardwareOutput::Enabled() || mode_ == ScreenMode::Off) {
         // Stop sending; the screen keeps its last text until another program
         // (Armoury Crate) changes it. A live picture is handed back.
