@@ -130,7 +130,7 @@ namespace {
 
 void Bar(Canvas& c, int x, int y, int w, int h, std::optional<float> pct, uint32_t rgb) {
     c.Fill(x, y, w, h, 255, 255, 255);
-    c.Fill(x + 1, y + 1, w - 2, h - 2, 20, 10, 40);
+    c.Fill(x + 1, y + 1, w - 2, h - 2, 25, 25, 30);
     if (!pct) return;
     const float p = std::clamp(*pct, 0.0f, 100.0f);
     c.Fill(x + 1, y + 1, static_cast<int>((w - 2) * p / 100.0f), h - 2, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF,
@@ -149,7 +149,7 @@ std::string Num(std::optional<float> v, const char* fmt, const char* none = "--"
 Canvas StatsScreen(const HostReadings& host, const std::tm& /*now*/) {
     // Owner's first screen (2026-12-20): CPU temperature, clock speed and usage.
     Canvas c;
-    c.VerticalGradient(0x3A0070, 0x0E4A46);  // dark purple to dark turquoise
+    c.Fill(0, 0, Canvas::W, Canvas::H, 0, 0, 0);  // black (owner, 2026-12-20)
     auto centered = [&](int y, const std::string& t, int scale, uint8_t r = 255, uint8_t g = 255, uint8_t b = 255) {
         c.Text((Canvas::W - Canvas::TextWidth(t, scale)) / 2, y, t, scale, r, g, b);
     };

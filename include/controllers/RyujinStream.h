@@ -40,7 +40,7 @@ private:
 Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame);
 
 // The default live screen: CPU temperature, clock speed and usage (the
-// owner's choice). Owner's theme colours (purple / turquoise).
+// owner's choice). Black background, theme accents (purple / turquoise).
 Canvas StatsScreen(const HostReadings& host, const std::tm& now);
 
 // Live picture stream to a Ryujin (see RyujinIIProtocol.h). HID frames go
