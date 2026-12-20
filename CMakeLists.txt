@@ -97,6 +97,17 @@ endif()
 add_executable(ClosedRGB_CLI src/main.cpp)
 target_link_libraries(ClosedRGB_CLI PRIVATE ClosedRGB_Core)
 
+# Windows: the same program without a console window, always in background
+# mode. Started at login by tools/install_startup.ps1.
+if(WIN32)
+    add_executable(ClosedRGB_Background WIN32 src/main.cpp)
+    target_link_libraries(ClosedRGB_Background PRIVATE ClosedRGB_Core)
+    target_compile_definitions(ClosedRGB_Background PRIVATE CLOSEDRGB_BACKGROUND_EXE)
+    if(MSVC)
+        target_link_options(ClosedRGB_Background PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+endif()
+
 #-----------------------------------------------------------#
 # GUI executable (ImGui-based)
 #-----------------------------------------------------------#

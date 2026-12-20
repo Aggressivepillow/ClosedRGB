@@ -1,5 +1,10 @@
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
 #include <iostream>
 #include <sstream>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -14,6 +19,10 @@
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/GigabyteIT5711.h"
 #include "controllers/RyujinLCDController.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -168,20 +177,100 @@ void CmdProfile(DeviceManager& manager, const std::vector<std::string>& t) {
     }
 }
 
+std::atomic<bool> g_stop{false};
+
+void OnStopSignal(int) { g_stop = true; }
+
+// Only one background instance at a time (Windows: named mutex). Returns
+// false if another one is already running.
+bool ClaimSingleInstance() {
+#ifdef _WIN32
+    HANDLE h = CreateMutexW(nullptr, FALSE, L"Local\\ClosedRGB_Background");
+    if (h && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(h);
+        return false;
+    }
+    // The handle is kept open until the process exits.
+    return h != nullptr;
+#else
+    return true;
+#endif
+}
+
+// Background mode: restore the saved colours with hardware output on and keep
+// them (and any saved effect) running until stopped. Started at login by
+// tools/install_startup.ps1. If it is killed, nothing unsafe is left behind:
+// the Commander's fan/pump ports are saved as fixed 100% on the device, and
+// it returns to its own lighting when keep-alives stop.
+int RunBackground() {
+    if (!ClaimSingleInstance()) {
+        LOG_INFO("Another ClosedRGB background instance is already running.");
+        return 0;
+    }
+    std::signal(SIGINT, OnStopSignal);
+    std::signal(SIGTERM, OnStopSignal);
+    HardwareOutput::SetEnabled(true);
+
+#ifdef CLOSEDRGB_BACKGROUND_EXE
+    // Started at login: give USB devices a moment to finish appearing.
+    for (int i = 0; i < 100 && !g_stop; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+#endif
+
+    DeviceManager manager;
+    manager.DetectDevices();
+    if (!manager.LoadDefaults()) {
+        LOG_WARN("No saved colours (run tools/install_startup.bat to choose one). Nothing to restore.");
+        return 1;
+    }
+    manager.ApplyDefaults();
+    LOG_INFO("Background mode: saved colours restored. Running until stopped.");
+    while (!g_stop) {
+        manager.UpdateEffects();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    LOG_INFO("Background mode stopping.");
+    HardwareOutput::SetEnabled(false);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     bool selfTest = false;
+#ifdef CLOSEDRGB_BACKGROUND_EXE
+    bool background = true;  // ClosedRGB_Background.exe: no console, always background
+#else
+    bool background = false;
+#endif
+    bool saveAndExit = false;
+    bool haveColor = false;
+    Color startColor;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--verbose" || arg == "-v") {
+        if (arg == "--background") {
+            background = true;
+        } else if (arg == "--save") {
+            saveAndExit = true;
+        } else if (arg == "--color") {
+            if (i + 1 >= argc || !Color::TryParseHex(argv[i + 1], startColor)) {
+                std::cerr << "--color needs a hex colour such as #FFFFFF or #F0F\n";
+                return 2;
+            }
+            haveColor = true;
+            ++i;
+        } else if (arg == "--verbose" || arg == "-v") {
             LogBuffer::SetMinLevel(LogLevel::Debug);
         } else if (arg == "--live") {
             HardwareOutput::SetEnabled(true);
         } else if (arg == "--selftest") {
             selfTest = true;
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest]\n"
+            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--color #RRGGBB [--save]]\n"
+                      << "                     [--background]\n"
+                      << "  --color    set every device to this colour at start\n"
+                      << "  --save     with --color: save it as the default colour and exit\n"
+                      << "  --background  restore the saved colours with hardware output on and\n"
+                      << "             keep running without a prompt (used at Windows login)\n"
                       << "  --live     send lighting to supported hardware (default: dry run)\n"
                       << "  --selftest run automated checks and print a PASS/FAIL report\n"
                       << "             (with --live it also drives the Commander Core XT)\n"
@@ -194,7 +283,39 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (saveAndExit && !haveColor) {
+        std::cerr << "--save needs --color\n";
+        return 2;
+    }
+
+#ifdef CLOSEDRGB_BACKGROUND_EXE
+    // No console: keep the log in the settings folder instead.
+    if (background) {
+        const std::string logPath = Config::PathFor("background.log");
+        if (!logPath.empty()) {
+            std::freopen(logPath.c_str(), "w", stdout);
+            std::freopen(logPath.c_str(), "a", stderr);
+        }
+    }
+#endif
+
     Platform::Initialize();
+
+    if (saveAndExit) {
+        // Save the default colour for every device without touching hardware.
+        HardwareOutput::SetEnabled(false);
+        DeviceManager manager;
+        manager.DetectDevices();
+        manager.SetAllColor(startColor.r, startColor.g, startColor.b);
+        if (!manager.SaveDefaults()) {
+            std::cerr << "Could not save the default colour\n";
+            return 1;
+        }
+        LOG_INFO("Saved " << startColor.ToHex() << " as the default colour for all devices.");
+        return 0;
+    }
+
+    if (background && !selfTest) return RunBackground();
 
     if (selfTest) {
         // --live here means "drive hardware during the test"; the test turns
@@ -214,6 +335,7 @@ int main(int argc, char** argv) {
     if (manager.LoadDefaults()) {
         manager.ApplyDefaults();
     }
+    if (haveColor) manager.SetAllColor(startColor.r, startColor.g, startColor.b);
 
     manager.ListDevices();
     PrintHelp();

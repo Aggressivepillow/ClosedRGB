@@ -1,0 +1,4 @@
+@echo off
+powershell -ExecutionPolicy Bypass -File "%~dp0install_startup.ps1" -Remove
+echo.
+pause

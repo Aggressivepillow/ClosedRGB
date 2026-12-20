@@ -45,10 +45,23 @@ ctest --test-dir build -C Release --output-on-failure
 $unit = $LASTEXITCODE
 
 Write-Host "`n--- Hardware self-test (watch the pump, then the motherboard lights) ---" -ForegroundColor Yellow
+# The startup copy of ClosedRGB (install_startup.bat) would fight the test for
+# the devices: pause it, and start it again afterwards.
+$bgExe = Join-Path $env:LOCALAPPDATA "Programs\ClosedRGB\ClosedRGB_Background.exe"
+$bgWasRunning = [bool](Get-Process -Name "ClosedRGB_Background" -ErrorAction SilentlyContinue)
+if ($bgWasRunning) {
+    Write-Host "Pausing the startup copy of ClosedRGB during the test." -ForegroundColor Yellow
+    Get-Process -Name "ClosedRGB_Background" | Stop-Process -Force
+    Start-Sleep -Seconds 1
+}
 $cli = Join-Path $repoPath "build\Release\ClosedRGB_CLI.exe"
 if (-not (Test-Path $cli)) { $cli = Join-Path $repoPath "build\ClosedRGB_CLI.exe" }
 & $cli --selftest --live
 $hw = $LASTEXITCODE
+if ($bgWasRunning -and (Test-Path $bgExe)) {
+    Start-Process -FilePath $bgExe
+    Write-Host "Startup copy of ClosedRGB restarted (your saved colour returns in ~10 s)." -ForegroundColor Yellow
+}
 
 Write-Host ""
 if ($unit -eq 0 -and $hw -eq 0) {
