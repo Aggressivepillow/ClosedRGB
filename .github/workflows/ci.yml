@@ -64,6 +64,7 @@ jobs:
           grep -q 'Color Fade,1.5,0.6,.*ffffff;8000ff' "$CLOSEDRGB_CONFIG_DIR/Startup.profile"
           if "$cli" --pattern '#8000FF,#FFFFFF:5' --save; then echo "pattern with seconds accepted"; exit 1; fi
           if "$cli" --device nosuchdevice --color '#FFFFFF' --save; then echo "unmatched device accepted"; exit 1; fi
+          rc=0; "$cli" --ram-scan || rc=$?; [ $rc -eq 1 ]  # no PawnIO on CI: fails cleanly
           rc=0; timeout -k 2 -s INT 3 "$cli" --background || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 124 ] || [ $rc -eq 137 ]
           printf 'list\neffect Color Cycle\neffect 9 x\ncolor 300 1 1\nhex zzz\nprofile save ../x\nprofile save CI Test\nprofile load CI Test\nstatus\nquit\n' | "$cli"
 

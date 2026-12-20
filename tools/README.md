@@ -64,3 +64,10 @@ Builds ClosedRGB, asks for the theme (Enter) or one colour for everything, saves
 to your Startup folder and starts it. It waits ~10 s after login for USB devices, then restores
 the lighting and keeps running with no window (fades and circling colours keep animating). `remove_startup.bat` stops it and removes the
 shortcut and the copy.
+
+## run_ram_scan.bat (Windows, read-only)
+Builds ClosedRGB and runs `ClosedRGB_CLI --ram-scan` with Administrator rights (PawnIO needs
+them). It only reads the RAM's SMBus at the addresses ENE lighting chips use (the same list as
+OpenRGB) and reports which answer with the ENE signature. Nothing is written to the bus, and
+the SPD chip (0x50-0x57) is never touched. Needs PawnIO installed. Report:
+`%APPDATA%\ClosedRGB\ram-scan.txt`.

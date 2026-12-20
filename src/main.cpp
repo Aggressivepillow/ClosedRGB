@@ -7,6 +7,8 @@
 #include <iostream>
 #include <sstream>
 #include <thread>
+
+#include "smbus/RamScan.h"
 #include <string>
 #include <vector>
 
@@ -267,6 +269,31 @@ bool LoadStartupLighting(DeviceManager& manager) {
     return false;
 }
 
+// Read-only RAM SMBus scan. 0: ENE controllers found, 3: none found,
+// 1: the bus could not be opened.
+int RunRamScan() {
+    std::string error;
+    auto bus = OpenPawnIOPiix4(0, error);
+    std::string report;
+    int rc;
+    if (!bus) {
+        report = "RAM SMBus scan: could not open the bus: " + error + "\n";
+        rc = 1;
+    } else {
+        const auto entries = RamScan::Scan(*bus);
+        report = RamScan::Format(bus->Name(), entries);
+        rc = RamScan::CountEne(entries) > 0 ? 0 : 3;
+    }
+    std::cout << report;
+    const std::string path = Config::PathFor("ram-scan.txt");
+    if (!path.empty()) {
+        std::ofstream out(path);
+        out << report;
+        std::cout << "Report: " << path << "\n";
+    }
+    return rc;
+}
+
 void OnStopSignal(int) { g_stop = true; }
 
 // Only one background instance at a time (Windows: named mutex). Returns
@@ -324,6 +351,7 @@ int RunBackground() {
 
 int main(int argc, char** argv) {
     bool selfTest = false;
+    bool ramScan = false;
 #ifdef CLOSEDRGB_BACKGROUND_EXE
     bool background = true;  // ClosedRGB_Background.exe: no console, always background
 #else
@@ -385,6 +413,8 @@ int main(int argc, char** argv) {
             HardwareOutput::SetEnabled(true);
         } else if (arg == "--selftest") {
             selfTest = true;
+        } else if (arg == "--ram-scan") {
+            ramScan = true;
         } else if (arg == "--help" || arg == "-h") {
             std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--background]\n"
                       << "                     [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B[,...][:sec]\n"
@@ -402,6 +432,8 @@ int main(int argc, char** argv) {
                       << "             keep running without a prompt (used at Windows login)\n"
                       << "  --live     send lighting to supported hardware (default: dry run)\n"
                       << "  --selftest run automated checks and print a PASS/FAIL report\n"
+                      << "  --ram-scan read-only search for the RAM lighting controllers (Windows,\n"
+                      << "             PawnIO, run as Administrator); writes nothing to the bus\n"
                       << "             (with --live it also drives the Commander Core XT)\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();
@@ -449,6 +481,8 @@ int main(int argc, char** argv) {
         LOG_INFO("Saved startup lighting.");
         return 0;
     }
+
+    if (ramScan) return RunRamScan();
 
     if (background && !selfTest) return RunBackground();
 
