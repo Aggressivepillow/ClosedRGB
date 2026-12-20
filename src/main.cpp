@@ -9,6 +9,7 @@
 #include "Effect.h"
 #include "Logger.h"
 #include "Platform.h"
+#include "SelfTest.h"
 #include "HardwareOutput.h"
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/RyujinLCDController.h"
@@ -169,15 +170,20 @@ void CmdProfile(DeviceManager& manager, const std::vector<std::string>& t) {
 } // namespace
 
 int main(int argc, char** argv) {
+    bool selfTest = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--verbose" || arg == "-v") {
             LogBuffer::SetMinLevel(LogLevel::Debug);
         } else if (arg == "--live") {
             HardwareOutput::SetEnabled(true);
+        } else if (arg == "--selftest") {
+            selfTest = true;
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live]\n"
+            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest]\n"
                       << "  --live     send lighting to supported hardware (default: dry run)\n"
+                      << "  --selftest run automated checks and print a PASS/FAIL report\n"
+                      << "             (with --live it also drives the Commander Core XT)\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();
             return 0;
@@ -188,6 +194,15 @@ int main(int argc, char** argv) {
     }
 
     Platform::Initialize();
+
+    if (selfTest) {
+        // --live here means "drive hardware during the test"; the test turns
+        // hardware output on and off itself.
+        const bool live = HardwareOutput::Enabled();
+        HardwareOutput::SetEnabled(false);
+        return RunSelfTest(live, std::cout, Config::PathFor("selftest-report.txt"));
+    }
+
     LOG_INFO("ClosedRGB starting..." << (HardwareOutput::Enabled()
                                           ? " Hardware output ON."
                                           : " Dry run (use --live to send to hardware)."));

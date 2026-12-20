@@ -1,3 +1,13 @@
+# Tools
+
+## run_selftest.bat (Windows, one click)
+Builds the latest ClosedRGB, runs the unit tests, then runs the hardware
+self-test (`ClosedRGB_CLI --selftest --live`): the Corsair Commander Core XT
+flashes red, green, blue and white, fans are checked for spinning and fixed
+100%, the temperature probe is read, and the Commander is returned to hardware
+mode. Prints PASS/FAIL and saves `%APPDATA%\ClosedRGB\selftest-report.txt`.
+Needs Git, CMake and the Visual Studio Build Tools (C++ workload). Close iCUE first.
+
 # HID Probe Tool
 
 `hid_probe.cpp` lists the USB HID interfaces of the devices we care about and

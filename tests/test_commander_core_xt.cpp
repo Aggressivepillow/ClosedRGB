@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -306,4 +307,17 @@ TEST(CorsairCommanderCoreXTDevice, LiveSendsColorAndTurningOffRestoresHardwareMo
         EXPECT_FALSE(dev->awake);
     }
     HardwareOutput::SetEnabled(false);
+}
+
+// ---------------------------------------------------------------------------
+// Self-test (dry run) must pass on any machine.
+// ---------------------------------------------------------------------------
+#include "SelfTest.h"
+#include <sstream>
+
+TEST(SelfTest, DryRunPasses) {
+    std::ostringstream out;
+    EXPECT_EQ(RunSelfTest(false, out), 0) << out.str();
+    EXPECT_NE(out.str().find("RESULT: PASS"), std::string::npos);
+    EXPECT_FALSE(HardwareOutput::Enabled());
 }

@@ -44,6 +44,14 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 CLI commands: `list`, `color`, `hex`, `effect`, `effects`, `profile save|load`, `screen`,
 `save`, `load`, `detect`, `status`, `help`. Effect names with spaces work as typed (`effect Color Cycle`).
 
+## Testing
+- `ctest --test-dir build -C Release`: unit tests, including a simulated Commander Core XT
+- `ClosedRGB_CLI --selftest`: automated end-to-end check with a PASS/FAIL report
+  (add `--live` to also drive the real Commander Core XT)
+- `tools/run_selftest.bat`: one click on Windows: update, build, unit tests, hardware self-test
+- CI on every PR: Windows (MSVC) and Linux (GCC) build + tests + CLI smoke test, plus
+  AddressSanitizer/UBSan and ThreadSanitizer runs
+
 ## Settings
 Saved in a per-user folder: `%APPDATA%\ClosedRGB` on Windows, `~/.config/ClosedRGB` on Linux
 (override with `CLOSEDRGB_CONFIG_DIR`). Files from older versions in the current folder are still read.
