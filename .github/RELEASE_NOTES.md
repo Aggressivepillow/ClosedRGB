@@ -1,4 +1,6 @@
-# ClosedRGB 1.0.0
+# ClosedRGB 1.0.1
+
+The Ryujin live LCD now shows local time in 12-hour format with AM/PM. For example, 14:30 appears as **2:30 PM**. The colon still blinks.
 
 ClosedRGB is a small, standalone RGB and cooler-screen controller for one specific Windows PC. It replaces iCUE, RGB Fusion and Aura for that machine. Licensed under GPL-2.0, with protocols ported from OpenRGB and liquidctl.
 
@@ -20,4 +22,4 @@ Static, Color Fade, Pattern, Spin, Glitch (a starry twinkle with cyberpunk burst
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.0-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.0.1-windows-x64.zip.sha256` holds the zip's SHA-256.
