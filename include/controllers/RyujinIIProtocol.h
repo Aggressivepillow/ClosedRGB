@@ -4,12 +4,16 @@
 #include <string>
 #include <vector>
 
-// ASUS ROG Ryujin II AIO (USB 0B05:1988), HID interface usage page 0xFF72,
-// usage 0x00A1. 65-byte reports, report id 0xEC; responses echo the command
+// ASUS ROG Ryujin II and Ryujin III family LCDs (the namespace keeps its first
+// name). Ryujin II: USB 0B05:1988. Ryujin III: 0B05:1AA2 / 1ADA / 1ADE / 1BCB
+// and the Ryujin III WB water block 0B05:1B51 (owner's; same device class,
+// assumed to share the protocol). Commands go to HID interface 1. 65-byte reports, report id 0xEC; responses echo the command
 // with bit 7 cleared. Reverse-engineered by others; sources:
 //  - liquidctl asus_ryujin driver and protocol notes (GPL-3.0-or-later)
 //  - github.com/marzliak/asus-rog-protocol-notes docs/ryujin-ii.md
 //    (CC BY 4.0), tested on firmware AURJ1-S750-0104
+//  - github.com/zaclanzon/ryujin-iii-lcd-linux docs/protocol.md (MIT), Ryujin
+//    III, firmware AURJ2-S750-0108
 //
 // ClosedRGB only uses the LCD's built-in hardware-monitor (text) mode and
 // sensor reads. Pump/fan duty (0x1A, 0x21), display power (0x5C), media
@@ -18,7 +22,17 @@
 namespace RyujinII {
 
 constexpr uint16_t kVid = 0x0B05;
-constexpr uint16_t kPid = 0x1988;
+constexpr uint16_t kPid = 0x1988;  // Ryujin II
+constexpr int kInterface = 1;
+
+enum class Gen { II, III };
+struct Model {
+    uint16_t pid;
+    const char* name;
+    Gen gen;
+};
+const std::vector<Model>& Models();
+int MaxLines(Gen gen);
 constexpr uint16_t kUsagePage = 0xFF72;
 constexpr uint16_t kUsage = 0x00A1;
 constexpr size_t kReportSize = 65;
@@ -30,6 +44,7 @@ constexpr uint8_t kGetCooler = 0x99;   // liquid temp, pump rpm, pump-head fan r
 constexpr uint8_t kGetDuties = 0x9A;
 constexpr uint8_t kGetFanRpm = 0xA0;
 constexpr uint8_t kGetFanDuty = 0xA1;
+constexpr uint8_t kCheckSupport = 0xD0;  // Ryujin III
 // LCD hardware-monitor text mode.
 constexpr uint8_t kSetMode = 0x51;
 constexpr uint8_t kModeHardwareMonitor = 0x21;
@@ -59,6 +74,11 @@ std::vector<uint8_t> BuildMonitorMode();
 // Dark theme, `lines` lines (1-4), group of line 0.
 std::vector<uint8_t> BuildLayout(int lines, Group group0);
 std::vector<uint8_t> BuildLine(int slot, const Line& line);
+// Ryujin III: page begin (black background, white text), line (18-byte label
+// at b3, value at b21), commit (line count - 1). Max 3 lines.
+std::vector<uint8_t> BuildLayoutBeginIII();
+std::vector<uint8_t> BuildLineIII(int slot, const Line& line);
+std::vector<uint8_t> BuildLayoutCommitIII(int lines);
 
 // True only for frames ClosedRGB may send (see above).
 bool AllowedFrame(const std::vector<uint8_t>& frame);
@@ -72,6 +92,8 @@ struct Cooler {
     int pumpFanRpm = 0;
 };
 bool ParseCooler(const std::vector<uint8_t>& msg, Cooler& out);
+bool ParseCoolerIII(const std::vector<uint8_t>& msg, Cooler& out);  // liquidctl offsets
+std::string Hex(const std::vector<uint8_t>& msg, size_t maxBytes = 24);
 std::string ParseFirmware(const std::vector<uint8_t>& msg);
 
 std::string FormatTemp(float c);  // "31.5℃"

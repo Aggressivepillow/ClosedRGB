@@ -17,17 +17,19 @@ GPL-2.0. No OpenRGB process required at runtime.
   on the sticks. Part of the startup lighting (per LED, 4 sticks) when run as Administrator;
   without Administrator rights or PawnIO the RAM shows as simulated. ASUS Armoury Crate's
   Aura lighting service also drives this RAM and will fight ClosedRGB if it is running.
-- ASUS Ryujin II LCD (`0B05:1988`): the screen's built-in hardware-monitor text mode shows the
+- ASUS Ryujin II (`0B05:1988`) and Ryujin III family LCD (III WB `0B05:1B51`, 360, White, EVA,
+  Extreme): the screen's built-in hardware-monitor text mode shows the
   cooler's liquid temperature, pump and pump-fan speed, refreshed every 2 s while output is on
   (`--lcd-test` to try it). Only LCD text and sensor reads are sent: pump/fan speed, display
   power, media/flash and firmware commands are refused in code, so Armoury Crate keeps the pump
-  and fans. Protocol from liquidctl and marzliak/asus-rog-protocol-notes.
-- Effects, profiles, defaults and the Ryujin II screen preview all work in software.
+  and fans. Protocol from liquidctl, marzliak/asus-rog-protocol-notes (II) and
+  zaclanzon/ryujin-iii-lcd-linux (III).
+- Effects, profiles, defaults and the Ryujin screen preview all work in software.
 
 ## Features (current)
 - CLI and ImGui GUI (dark grey + lilac)
 - Devices: Gigabyte X870E AORUS PRO X3D ICE (IT5711), G.Skill Trident Z Royal DDR5 (ENE DRAM x4),
-  Corsair Commander Core XT, ASUS Ryujin II LCD (text mode)
+  Corsair Commander Core XT, ASUS Ryujin II / III LCD (text mode)
 - 8 software effects with speed, brightness, hue, saturation and reverse
 - Default colors and named profiles, matched to devices by name
 - Effect and screen presets

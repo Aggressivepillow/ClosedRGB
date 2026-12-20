@@ -17,7 +17,7 @@
 #include <thread>
 #include <vector>
 
-// ASUS ROG Ryujin II LCD.
+// ASUS ROG Ryujin II / Ryujin III family LCD (owner's: Ryujin III WB 0B05:1B51).
 //
 // Hardware: the screen's built-in hardware-monitor (text) mode. While
 // HardwareOutput::Enabled(), a background thread reads the cooler's own
@@ -34,7 +34,7 @@ public:
 
     RyujinLCDController();
     // For tests: skip USB enumeration and use this factory.
-    explicit RyujinLCDController(TransportFactory factory);
+    explicit RyujinLCDController(TransportFactory factory, RyujinII::Gen gen = RyujinII::Gen::II);
     ~RyujinLCDController() override;
 
     bool Detect() override;
@@ -42,7 +42,10 @@ public:
 
     struct HwStatus {
         bool live = false;  // text mode set and lines accepted
+        std::string model;
         std::string firmware;
+        // Raw replies read when the device was opened (diagnostics).
+        std::string rawFirmware, rawSupport, rawCooler;
         RyujinII::Cooler cooler;
         bool haveCooler = false;
         int updates = 0;
@@ -60,7 +63,7 @@ public:
     static constexpr std::chrono::milliseconds kUpdate{2000};
     static constexpr std::chrono::milliseconds kReopen{5000};
 
-    std::string GetName() const override { return "ASUS Ryujin II LCD"; }
+    std::string GetName() const override { return "ASUS Ryujin LCD"; }
     std::string GetType() const override { return "Display"; }
 
     void SetColor(uint8_t r, uint8_t g, uint8_t b) override;
@@ -88,6 +91,8 @@ private:
 
     TransportFactory factory_;
     bool simulated_ = true;
+    RyujinII::Gen gen_ = RyujinII::Gen::II;
+    std::string modelName_;
 
     mutable std::mutex ioMutex_;
     std::unique_ptr<HidTransport> transport_;

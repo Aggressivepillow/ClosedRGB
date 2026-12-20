@@ -22,7 +22,7 @@ TEST(DeviceManagerTest, RegistersOwnerHardware) {
     EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x71)", "DRAM"));
     EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x72)", "DRAM"));
     EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x73)", "DRAM"));
-    EXPECT_TRUE(HasDevice(mgr, "ASUS Ryujin II LCD", "Display"));
+    EXPECT_TRUE(HasDevice(mgr, "ASUS Ryujin LCD", "Display"));
 
 #ifndef HAVE_HIDAPI
     // Without hidapi the USB devices cannot be probed, so they are simulated.
