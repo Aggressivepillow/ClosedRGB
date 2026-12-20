@@ -78,6 +78,28 @@ std::vector<uint8_t> BuildApply(uint32_t mask) {
     return p;
 }
 
+int ChooseInterface(const std::vector<HidInterfaceInfo>& ifaces) {
+    for (size_t i = 0; i < ifaces.size(); ++i) {
+        if (ifaces[i].usagePage == kUsagePage && ifaces[i].usage == kUsage && !ifaces[i].path.empty())
+            return static_cast<int>(i);
+    }
+    for (size_t i = 0; i < ifaces.size(); ++i) {
+        if (ifaces[i].usagePage == kUsagePage && !ifaces[i].path.empty()) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces) {
+    std::string s;
+    for (const auto& i : ifaces) {
+        char text[80];
+        std::snprintf(text, sizeof(text), "%sinterface %d, page 0x%04X, usage 0x%04X",
+                      s.empty() ? "" : "; ", i.interfaceNumber, i.usagePage, i.usage);
+        s += text;
+    }
+    return s.empty() ? "none" : s;
+}
+
 // Layout (OpenRGB IT8297Report): [0] report id, [1] product, [2] device num,
 // [3] strip detect, [4..7] firmware, [8..10] ARGB LED counts, [11] support
 // flags, [12..39] product string, [40..63] calibration and chip id.

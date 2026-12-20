@@ -38,13 +38,17 @@ bool GigabyteIT5711::Detect() {
     } else {
         switch (ProbeHid(VID, PID)) {
             case HidPresence::Found: {
-                const std::string path = FindHidPath(VID, PID, Fusion2::kInterface,
-                                                     Fusion2::kUsagePage, Fusion2::kUsage);
-                if (path.empty()) {
-                    LOG_WARN("Gigabyte IT5711 found, but not its lighting interface");
+                const auto ifaces = ListHidInterfaces(VID, PID);
+                const int pick = Fusion2::ChooseInterface(ifaces);
+                if (pick < 0) {
+                    LOG_WARN("Gigabyte IT5711 found, but not its lighting interface. Interfaces: "
+                             << Fusion2::DescribeInterfaces(ifaces));
                     connected_ = false;
                     return false;
                 }
+                const std::string path = ifaces[pick].path;
+                LOG_INFO("Gigabyte IT5711 lighting interface: "
+                         << Fusion2::DescribeInterfaces({ifaces[pick]}));
                 factory_ = [path] { return OpenHidTransport(path); };
                 connected_ = true;
                 simulated_ = false;

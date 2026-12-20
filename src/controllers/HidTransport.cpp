@@ -76,6 +76,22 @@ std::string FindHidPath(uint16_t vid, uint16_t pid, int interfaceNumber,
     return path;
 }
 
+std::vector<HidInterfaceInfo> ListHidInterfaces(uint16_t vid, uint16_t pid) {
+    std::vector<HidInterfaceInfo> out;
+    if (!EnsureHidInit()) return out;
+    hid_device_info* info = hid_enumerate(vid, pid);
+    for (hid_device_info* cur = info; cur; cur = cur->next) {
+        HidInterfaceInfo i;
+        i.path = cur->path ? cur->path : "";
+        i.interfaceNumber = cur->interface_number;
+        i.usagePage = cur->usage_page;
+        i.usage = cur->usage;
+        out.push_back(i);
+    }
+    hid_free_enumeration(info);
+    return out;
+}
+
 std::unique_ptr<HidTransport> OpenHidTransport(const std::string& path) {
     if (path.empty() || !EnsureHidInit()) return nullptr;
     hid_device* dev = hid_open_path(path.c_str());
@@ -86,6 +102,7 @@ std::unique_ptr<HidTransport> OpenHidTransport(const std::string& path) {
 #else
 
 std::string FindHidPath(uint16_t, uint16_t, int, uint16_t, uint16_t) { return ""; }
+std::vector<HidInterfaceInfo> ListHidInterfaces(uint16_t, uint16_t) { return {}; }
 std::unique_ptr<HidTransport> OpenHidTransport(const std::string&) { return nullptr; }
 
 #endif
