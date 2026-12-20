@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <map>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -54,11 +55,22 @@ public:
     int GetFeature(uint8_t id, std::vector<uint8_t>& out, size_t maxLen) override {
         EXPECT_EQ(id, F2::kReportId);
         EXPECT_GE(maxLen, F2::kPacketSize);
-        if (!st_->answerInfo || st_->sent.empty() || st_->sent.back()[1] != F2::kCmdGetInfo) {
+        if (!st_->answerInfo || st_->sent.empty()) {
             out.clear();
             return -1;
         }
-        out = InfoReply(st_->supportFlags);
+        if (st_->sent.back()[1] == F2::kCmdGetInfo) {
+            out = InfoReply(st_->supportFlags);
+        } else if (st_->sent.back()[1] == F2::kCmdGetCalibration) {
+            out.assign(F2::kPacketSize, 0);
+            out[0] = F2::kReportId;
+            // strip4 (I/O cover): G,R,B  -> r at 1, g at 0, b at 2
+            out[12] = 0x02; out[13] = 0x00; out[14] = 0x01;
+            // strip5: invalid (all zero) -> default R,G,B
+        } else {
+            out.clear();
+            return -1;
+        }
         return static_cast<int>(out.size());
     }
 
@@ -74,14 +86,16 @@ static GigabyteIT5711::TransportFactory FactoryFor(std::shared_ptr<FakeIt5711Sta
 }
 
 // Header bytes a packet may legally carry: info, lamp array, beat, apply and
-// the effect headers of the onboard zones. Anything else (0x20-0x27 resets,
-// ARGB header packets 0x58/0x59/0x62-0x65, flash save 0x5E, calibration 0x33,
+// the effect and direct headers of the driven zones. Anything else (LED_C
+// 0x24, D_LED4 0x63, the strip mode switch 0x32, flash save 0x5E, calibration 0x33,
 // LED counts 0x34) must never be sent.
 static bool AllowedHeader(uint8_t h) {
-    if (h == F2::kCmdGetInfo || h == F2::kCmdLampArray || h == F2::kCmdBeat || h == F2::kCmdApply)
+    if (h == F2::kCmdGetInfo || h == F2::kCmdGetCalibration || h == F2::kCmdLampArray ||
+        h == F2::kCmdBeat || h == F2::kCmdApply)
         return true;
-    for (const auto& z : F2::OnboardZones()) {
-        if (h == 0x90 + (z.ledIndex - 8)) return true;
+    for (const auto& z : F2::LightingZones()) {
+        const int effectHeader = z.ledIndex < 8 ? 0x20 + z.ledIndex : 0x90 + (z.ledIndex - 8);
+        if (h == effectHeader || h == z.directHeader) return true;
     }
     return false;
 }
@@ -116,9 +130,16 @@ TEST(Fusion2Protocol, ApplyAndCommands) {
     EXPECT_EQ(c.size(), 64u); EXPECT_EQ(c[1], 0x60); EXPECT_EQ(c[2], 0);
 }
 
-TEST(Fusion2Protocol, OnboardZonesAreNotHeaders) {
-    // I/O cover (LED10) and chipset accent (LED11) only.
-    EXPECT_EQ(F2::ZoneMask(F2::OnboardZones()), (1u << 9) | (1u << 10));
+TEST(Fusion2Protocol, ZonesAreArgbHeadersAndOnboardButNotLedC) {
+    // D_LED1-3 (idx 5-7), I/O cover (idx 9), chipset accent (idx 10); never LED_C (idx 4).
+    EXPECT_EQ(F2::ZoneMask(F2::LightingZones()), (1u << 5) | (1u << 6) | (1u << 7) | (1u << 9) | (1u << 10));
+    for (const auto& z : F2::LightingZones()) {
+        EXPECT_NE(z.ledIndex, 4);
+        EXPECT_GE(z.calSlot, 0);
+        EXPECT_LT(z.calSlot, 6);
+        EXPECT_GT(z.directLeds, 0);
+        EXPECT_LE(z.directLeds, 256);  // IT57xx strings top out at 256 LEDs
+    }
 }
 
 TEST(Fusion2Protocol, ParsesInfo) {
@@ -132,6 +153,28 @@ TEST(Fusion2Protocol, ParsesInfo) {
     auto wrongId = InfoReply(0);
     wrongId[0] = 0x01;
     EXPECT_FALSE(F2::ParseInfo(wrongId, info));
+}
+
+TEST(Fusion2Protocol, DirectColorPacketsMatchOpenRGB) {
+    F2::ByteOrder grb;
+    ASSERT_TRUE(F2::DecodeByteOrder(0x00000102, grb));  // r = byte 2 = 0, g = 1, b = 2
+    EXPECT_EQ(grb.r, 0); EXPECT_EQ(grb.g, 1); EXPECT_EQ(grb.b, 2);
+    ASSERT_TRUE(F2::DecodeByteOrder(0x00010002, grb));
+    EXPECT_EQ(grb.r, 1); EXPECT_EQ(grb.g, 0); EXPECT_EQ(grb.b, 2);
+    F2::ByteOrder keep;
+    EXPECT_FALSE(F2::DecodeByteOrder(0, keep));
+    EXPECT_FALSE(F2::DecodeByteOrder(0x00030102, keep));
+    EXPECT_EQ(keep.r, 0); EXPECT_EQ(keep.g, 1); EXPECT_EQ(keep.b, 2);
+
+    auto pkts = F2::BuildDirectColor(0x64, Color(1, 2, 3), 32, grb);
+    ASSERT_EQ(pkts.size(), 2u);
+    EXPECT_EQ(pkts[0][0], 0xCC); EXPECT_EQ(pkts[0][1], 0x64);
+    EXPECT_EQ(pkts[0][2], 0); EXPECT_EQ(pkts[0][3], 0); EXPECT_EQ(pkts[0][4], 57);
+    EXPECT_EQ(pkts[0][5], 2); EXPECT_EQ(pkts[0][6], 1); EXPECT_EQ(pkts[0][7], 3);  // G,R,B
+    EXPECT_EQ(pkts[0][59], 2); EXPECT_EQ(pkts[0][61], 3); EXPECT_EQ(pkts[0][62], 0);
+    EXPECT_EQ(pkts[1][2], 57); EXPECT_EQ(pkts[1][3], 0); EXPECT_EQ(pkts[1][4], 39);  // 13 LEDs
+    EXPECT_EQ(pkts[1][5 + 39], 0);
+    EXPECT_TRUE(F2::BuildDirectColor(0x65, Color(), 0, grb).empty());
 }
 
 TEST(Fusion2Protocol, ChoosesLightingInterface) {
@@ -165,13 +208,14 @@ TEST(GigabyteIT5711Device, DryRunNeverOpensDevice) {
     EXPECT_TRUE(st->sent.empty());
 }
 
-TEST(GigabyteIT5711Device, LiveSendsOnboardColorOnlyAndNeverTouchesHeaders) {
+TEST(GigabyteIT5711Device, LiveSendsColorToHeadersAndOnboardButNotLedC) {
     auto st = std::make_shared<FakeIt5711State>();
     {
         GigabyteIT5711 dev(FactoryFor(st));
         ASSERT_TRUE(dev.Detect());
         HardwareOutput::SetEnabled(true);
         dev.SetColor(10, 20, 30);
+        dev.Tick();
         auto status = dev.GetStatus();
         EXPECT_TRUE(status.live);
         EXPECT_EQ(status.firmware, "3.5.0.4");
@@ -183,19 +227,38 @@ TEST(GigabyteIT5711Device, LiveSendsOnboardColorOnlyAndNeverTouchesHeaders) {
     }
     HardwareOutput::SetEnabled(false);
 
-    ASSERT_GE(st->sent.size(), 6u);
+    // info, calibration, lamp array off, beat off, 5 effects, apply, direct data
+    ASSERT_GE(st->sent.size(), 10u);
     EXPECT_EQ(st->sent[0][1], F2::kCmdGetInfo);
-    EXPECT_EQ(st->sent[1][1], F2::kCmdLampArray);
-    EXPECT_EQ(st->sent[1][2], 0);
-    EXPECT_EQ(st->sent[2][1], F2::kCmdBeat);
+    EXPECT_EQ(st->sent[1][1], F2::kCmdGetCalibration);
+    EXPECT_EQ(st->sent[2][1], F2::kCmdLampArray);
     EXPECT_EQ(st->sent[2][2], 0);
-    EXPECT_EQ(st->sent[3][1], 0x91);
-    EXPECT_EQ(st->sent[4][1], 0x92);
-    EXPECT_EQ(st->sent[3][16], 10);  // red
-    EXPECT_EQ(st->sent[3][15], 20);  // green
-    EXPECT_EQ(st->sent[3][14], 30);  // blue
-    EXPECT_EQ(st->sent[5][1], F2::kCmdApply);
-    EXPECT_EQ(st->sent[5][3], 0x06);  // applies LED10 + LED11 only
+    EXPECT_EQ(st->sent[3][1], F2::kCmdBeat);
+    EXPECT_EQ(st->sent[3][2], 0);
+    const uint8_t effects[] = {0x25, 0x26, 0x27, 0x91, 0x92};
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_EQ(st->sent[4 + i][1], effects[i]);
+        EXPECT_EQ(st->sent[4 + i][16], 10);  // red
+        EXPECT_EQ(st->sent[4 + i][15], 20);  // green
+        EXPECT_EQ(st->sent[4 + i][14], 30);  // blue
+    }
+    EXPECT_EQ(st->sent[9][1], F2::kCmdApply);
+    EXPECT_EQ(st->sent[9][2], 0xE0);  // idx 5, 6, 7
+    EXPECT_EQ(st->sent[9][3], 0x06);  // idx 9, 10
+
+    // Direct data: 120 LEDs = 7 packets per header, 32 LEDs = 2 per onboard strip.
+    std::map<uint8_t, int> direct;
+    std::map<uint8_t, std::vector<uint8_t>> first;
+    for (size_t i = 10; i < st->sent.size(); ++i) {
+        const uint8_t h = st->sent[i][1];
+        if (!direct[h]++) first[h] = st->sent[i];
+    }
+    EXPECT_EQ(direct[0x58], 7); EXPECT_EQ(direct[0x59], 7); EXPECT_EQ(direct[0x62], 7);
+    EXPECT_EQ(direct[0x64], 2); EXPECT_EQ(direct[0x65], 2);
+    EXPECT_EQ(st->sent.size(), 10u + 7 * 3 + 2 * 2);
+    // I/O cover uses its calibration (G,R,B); D_LED1 uses the default (R,G,B).
+    EXPECT_EQ(first[0x64][5], 20); EXPECT_EQ(first[0x64][6], 10); EXPECT_EQ(first[0x64][7], 30);
+    EXPECT_EQ(first[0x58][5], 10); EXPECT_EQ(first[0x58][6], 20); EXPECT_EQ(first[0x58][7], 30);
     for (const auto& p : st->sent) EXPECT_TRUE(AllowedHeader(p[1])) << "header " << int(p[1]);
 }
 
@@ -207,6 +270,7 @@ TEST(GigabyteIT5711Device, SkipsLampArrayWhenUnsupportedAndDedupesColors) {
         ASSERT_TRUE(dev.Detect());
         HardwareOutput::SetEnabled(true);
         dev.SetColor(1, 2, 3);
+        dev.Tick();
         const size_t after = st->sent.size();
         dev.SetColor(1, 2, 3);  // same colour: nothing new sent
         dev.Tick();
@@ -238,6 +302,7 @@ TEST(GigabyteIT5711Device, NoInfoReplyMeansNoColorWrites) {
         ASSERT_TRUE(dev.Detect());
         HardwareOutput::SetEnabled(true);
         dev.SetColor(255, 0, 0);
+        dev.Tick();
         auto status = dev.GetStatus();
         EXPECT_FALSE(status.live);
         EXPECT_FALSE(status.lastError.empty());

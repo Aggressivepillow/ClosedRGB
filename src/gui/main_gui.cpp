@@ -365,7 +365,7 @@ int main(int, char**) {
                 } else {
                     ImGui::Text("Live, %s firmware %s", st.productName.c_str(), st.firmware.c_str());
                 }
-                ImGui::TextDisabled("%s", "Onboard lights only (I/O cover, chipset). ARGB headers are left alone.");
+                ImGui::TextDisabled("%s", "ARGB headers, I/O cover and chipset. The 12 V RGB header is left alone.");
                 if (!st.lastError.empty()) ImGui::TextDisabled("Last error: %s", st.lastError.c_str());
             }
             if (auto* corsair = dynamic_cast<CorsairCommanderCoreXT*>(devices[selected].get())) {

@@ -14,6 +14,7 @@ namespace {
 constexpr auto kMinSendInterval = 33ms;  // ~30 updates per second at most
 constexpr auto kReopenDelay = 5s;        // after a failed open
 constexpr auto kTickInterval = 100ms;
+
 }
 
 GigabyteIT5711::GigabyteIT5711() = default;
@@ -100,6 +101,15 @@ bool GigabyteIT5711::OpenLocked() {
         return false;
     }
 
+    // R/G/B order of each strip (optional; defaults to R, G, B).
+    for (auto& o : order_) o = Fusion2::ByteOrder{};
+    Fusion2::ParseInfoCalibration(reply, order_);
+    std::vector<uint8_t> cal;
+    if (t->SendFeature(Fusion2::BuildCommand(Fusion2::kCmdGetCalibration)) &&
+        t->GetFeature(Fusion2::kReportId, cal, Fusion2::kPacketSize) >= 20) {
+        Fusion2::ParseExtraCalibration(cal, order_);
+    }
+
     // Take the lights back from Windows Dynamic Lighting and the audio-sync
     // mode, as OpenRGB does. Neither changes any colour by itself. Unlike
     // OpenRGB there is no reset of all zones: the headers are left alone.
@@ -114,7 +124,7 @@ bool GigabyteIT5711::OpenLocked() {
     status_.productName = info.productName;
     status_.lastError.clear();
     LOG_INFO("Gigabyte IT5711 " << info.productName << " firmware " << info.firmware
-                                << " ready (onboard lighting only)");
+                                << " ready (headers, I/O cover, chipset)");
     return true;
 }
 
@@ -125,34 +135,66 @@ void GigabyteIT5711::CloseLocked() {
 }
 
 bool GigabyteIT5711::SendColorLocked(const Color& c) {
-    const auto& zones = Fusion2::OnboardZones();
+    const auto& zones = Fusion2::LightingZones();
     for (const auto& z : zones) {
         if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, c))) return false;
     }
-    return transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)));
+    if (!transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)))) return false;
+
+    // Same colour as direct per-LED data, for strips left in direct mode.
+    for (const auto& z : zones) {
+        const auto& order = order_[z.calSlot >= 0 && z.calSlot < 6 ? z.calSlot : 0];
+        for (const auto& p : Fusion2::BuildDirectColor(z.directHeader, c, z.directLeds, order)) {
+            if (!transport_->SendFeature(p)) return false;
+        }
+    }
+    return true;
 }
 
 void GigabyteIT5711::Tick() {
+    // mutex_ serialises device I/O; stateMutex_ guards only the pending colour
+    // and the published status, so SetColor/GetStatus never wait for USB.
     std::lock_guard<std::mutex> lock(mutex_);
     if (!connected_ || simulated_) return;
     if (!HardwareOutput::Enabled()) {
-        if (transport_) CloseLocked();
+        if (transport_) {
+            CloseLocked();
+            PublishLocked();
+        }
         return;
     }
-    if (!havePending_ || !pendingDirty_) return;
     if (Clock::now() - lastSend_ < kMinSendInterval) return;
-    if (!OpenLocked()) return;
+
+    Color c;
+    {
+        std::lock_guard<std::mutex> state(stateMutex_);
+        if (!havePending_ || !pendingDirty_) return;
+        c = pending_;
+    }
+    if (!OpenLocked()) {
+        PublishLocked();
+        return;
+    }
 
     lastSend_ = Clock::now();
-    if (SendColorLocked(pending_)) {
-        pendingDirty_ = false;
+    if (SendColorLocked(c)) {
+        {
+            std::lock_guard<std::mutex> state(stateMutex_);
+            if (pending_ == c) pendingDirty_ = false;  // a newer colour stays pending
+        }
         status_.colorsSent += 1;
-        status_.lastColor = pending_.ToHex();
+        status_.lastColor = c.ToHex();
     } else {
         status_.lastError = "write to the controller failed";
         LOG_ERROR("Gigabyte IT5711: " << status_.lastError << "; will reconnect");
-        CloseLocked();  // pendingDirty_ stays set, so it is retried after reopening
+        CloseLocked();  // the colour stays pending, so it is retried after reopening
     }
+    PublishLocked();
+}
+
+void GigabyteIT5711::PublishLocked() {
+    std::lock_guard<std::mutex> state(stateMutex_);
+    published_ = status_;
 }
 
 void GigabyteIT5711::ThreadMain() {
@@ -170,7 +212,7 @@ void GigabyteIT5711::SetColor(uint8_t r, uint8_t g, uint8_t b) {
     if (!connected_) return;
     const Color c(r, g, b);
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> state(stateMutex_);
         if (havePending_ && pending_ == c) return;
         pending_ = c;
         havePending_ = true;
@@ -178,9 +220,10 @@ void GigabyteIT5711::SetColor(uint8_t r, uint8_t g, uint8_t b) {
     }
     if (!HardwareOutput::Enabled() || simulated_) {
         LOG_DEBUG("IT5711 (dry run) color " << c.ToHex());
-        return;
     }
-    Tick();
+    // Sent by the background thread: one colour is ~35 USB reports (headers
+    // and onboard strips, both formats), too slow for the caller's frame loop.
+    cv_.notify_all();
 }
 
 void GigabyteIT5711::SetMode(const std::string& mode) {
@@ -192,6 +235,6 @@ void GigabyteIT5711::SetEffect(const Effect& effect) {
 }
 
 GigabyteIT5711::Status GigabyteIT5711::GetStatus() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return status_;
+    std::lock_guard<std::mutex> state(stateMutex_);
+    return published_;
 }

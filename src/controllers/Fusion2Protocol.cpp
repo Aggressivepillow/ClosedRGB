@@ -21,10 +21,14 @@ uint32_t GetLE32(const std::vector<uint8_t>& p, size_t at) {
 }
 } // namespace
 
-const std::vector<Zone>& OnboardZones() {
+const std::vector<Zone>& LightingZones() {
+    // name, LED index, direct header, calibration slot, direct LEDs
     static const std::vector<Zone> zones = {
-        {"I/O Cover", 9},        // OpenRGB LED10
-        {"Chipset Accent", 10},  // OpenRGB LED11
+        {"D_LED1 header", 5, 0x58, 0, 120},
+        {"D_LED2 header", 6, 0x59, 1, 120},
+        {"D_LED3 header", 7, 0x62, 2, 120},
+        {"I/O Cover", 9, 0x64, 4, 32},        // OpenRGB LED10 / ONBOARD1_ARGB
+        {"Chipset Accent", 10, 0x65, 5, 32},  // OpenRGB LED11 / ONBOARD2_ARGB
     };
     return zones;
 }
@@ -98,6 +102,53 @@ std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces) {
         s += text;
     }
     return s.empty() ? "none" : s;
+}
+
+bool DecodeByteOrder(uint32_t word, ByteOrder& out) {
+    const uint8_t r = static_cast<uint8_t>(word >> 16), g = static_cast<uint8_t>(word >> 8),
+                  b = static_cast<uint8_t>(word);
+    if (r > 2 || g > 2 || b > 2 || r == g || g == b || r == b) return false;
+    out.r = r;
+    out.g = g;
+    out.b = b;
+    return true;
+}
+
+std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& c, int ledCount,
+                                                   const ByteOrder& order) {
+    constexpr int kLedsPerPacket = 19;
+    std::vector<std::vector<uint8_t>> out;
+    int offset = 0;  // in bytes
+    for (int left = ledCount; left > 0;) {
+        const int n = left < kLedsPerPacket ? left : kLedsPerPacket;
+        std::vector<uint8_t> p(kPacketSize, 0);
+        p[0] = kReportId;
+        p[1] = header;
+        p[2] = static_cast<uint8_t>(offset);
+        p[3] = static_cast<uint8_t>(offset >> 8);
+        p[4] = static_cast<uint8_t>(n * 3);
+        for (int i = 0; i < n; ++i) {
+            const size_t at = 5 + static_cast<size_t>(i) * 3;
+            p[at + order.r] = c.r;
+            p[at + order.g] = c.g;
+            p[at + order.b] = c.b;
+        }
+        out.push_back(std::move(p));
+        offset += n * 3;
+        left -= n;
+    }
+    return out;
+}
+
+void ParseInfoCalibration(const std::vector<uint8_t>& r, ByteOrder (&slots)[6]) {
+    if (r.size() < kPacketSize || r[0] != kReportId) return;
+    DecodeByteOrder(GetLE32(r, 44), slots[0]);
+    DecodeByteOrder(GetLE32(r, 48), slots[1]);
+}
+
+void ParseExtraCalibration(const std::vector<uint8_t>& r, ByteOrder (&slots)[6]) {
+    if (r.size() < 20 || r[0] != kReportId) return;
+    for (int i = 0; i < 4; ++i) DecodeByteOrder(GetLE32(r, 4 + 4 * static_cast<size_t>(i)), slots[2 + i]);
 }
 
 // Layout (OpenRGB IT8297Report): [0] report id, [1] product, [2] device num,

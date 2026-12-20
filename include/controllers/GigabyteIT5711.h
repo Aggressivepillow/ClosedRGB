@@ -16,9 +16,12 @@
 // Gigabyte X870E AORUS PRO X3D ICE, ITE IT5711 RGB Fusion 2 controller
 // VID:PID 048D:5711
 //
-// Lighting only, onboard zones only (I/O cover and chipset accent). The ARGB
-// and 12 V RGB headers are never written, so whatever is plugged into them
-// keeps its current lighting. Nothing is saved to the controller's flash.
+// Lighting only: the three ARGB headers, the I/O cover and the chipset
+// accent, all set to one colour. Each colour is sent both as a static effect
+// and as direct per-LED data, because each strip shows one or the other
+// depending on the mode another app (such as Gigabyte Control Center) left it
+// in; ClosedRGB never switches that mode. The 12 V RGB header is never
+// written, and nothing is saved to the controller's flash.
 //
 // Nothing is sent unless HardwareOutput::Enabled() (CLI --live, GUI checkbox).
 class GigabyteIT5711 : public RGBDevice {
@@ -49,7 +52,8 @@ public:
     };
     Status GetStatus() const;
 
-    // Send any pending colour now (normally done by the background thread).
+    // Send any pending colour now (normally done by the background thread,
+    // which SetColor wakes).
     void Tick();
 
     static constexpr uint16_t VID = 0x048D;
@@ -59,15 +63,21 @@ private:
     bool OpenLocked();
     void CloseLocked();
     bool SendColorLocked(const Color& c);
+    void PublishLocked();
     void ThreadMain();
 
     TransportFactory factory_;
     bool connected_ = false;
     bool simulated_ = false;
 
+    // mutex_: device I/O and the thread. stateMutex_: pending colour and
+    // published_ only, so SetColor and GetStatus never wait on USB.
     mutable std::mutex mutex_;
     std::unique_ptr<HidTransport> transport_;
-    Status status_;
+    Fusion2::ByteOrder order_[6];
+    Status status_;     // working copy, under mutex_
+    mutable std::mutex stateMutex_;
+    Status published_;  // under stateMutex_
     Color pending_;
     bool havePending_ = false;
     bool pendingDirty_ = false;

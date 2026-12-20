@@ -28,20 +28,38 @@ constexpr uint8_t kCmdApply = 0x28;
 constexpr uint8_t kCmdBeat = 0x31;       // hardware audio-sync mode
 constexpr uint8_t kCmdLampArray = 0x48;  // Windows Dynamic Lighting control
 constexpr uint8_t kCmdGetInfo = 0x60;
+constexpr uint8_t kCmdGetCalibration = 0x61;  // IT5711: byte order of strips 2-5
 
 constexpr uint8_t kEffectStatic = 1;
 constexpr uint8_t kSupportsLampArray = 0x02;  // bit in Info::supportFlags
 
-// One single-colour lighting zone, identified by its LED index (0..10).
+// One lighting zone, identified by its LED index (0..10). Every zone ClosedRGB
+// drives is also an addressable strip: `directHeader` is the packet header for
+// per-LED ("direct") colours, `calSlot` picks its R/G/B order (0-5, OpenRGB
+// dled[]), and `directLeds` is how many LEDs are written in direct mode (more
+// than the strip has; the controller ignores the rest).
 struct Zone {
     const char* name;
     int ledIndex;
+    uint8_t directHeader;
+    int calSlot;
+    int directLeds;
 };
 
-// Onboard (non-header) zones of the X870E AORUS PRO X3D ICE, from OpenRGB's
-// layout 11 for 048D:5711. ARGB headers (D_LED1..3) and the 12 V header
-// (LED_C) are deliberately not listed: ClosedRGB never writes to them.
-const std::vector<Zone>& OnboardZones();
+// Where R, G and B go inside each 3-byte LED of a direct packet.
+struct ByteOrder {
+    uint8_t r = 0, g = 1, b = 2;
+};
+
+// Decode a calibration word (OpenRGB: r = byte 2, g = byte 1, b = byte 0).
+// False unless it is a permutation of 0, 1, 2.
+bool DecodeByteOrder(uint32_t word, ByteOrder& out);
+
+// Zones of the X870E AORUS PRO X3D ICE, from OpenRGB's layout 11 for
+// 048D:5711: the three ARGB headers (D_LED1-3, where the owner's Lian Li fan
+// and GPU lights are), the I/O cover and the chipset accent. The 12 V RGB
+// header (LED_C, idx 4) is deliberately not listed.
+const std::vector<Zone>& LightingZones();
 
 // Bit mask (1 << ledIndex) of the given zones.
 uint32_t ZoneMask(const std::vector<Zone>& zones);
@@ -63,6 +81,19 @@ int ChooseInterface(const std::vector<HidInterfaceInfo>& ifaces);
 
 // "interface 0, page 0xFF89, usage 0x00CC; ..." for log messages.
 std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces);
+
+// Direct (per-LED) colour packets: every LED in `ledCount` set to `c`.
+// 19 LEDs per packet: [0] report id, [1] header, [2..3] byte offset LE,
+// [4] byte count, [5..61] LED bytes.
+std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& c, int ledCount,
+                                                   const ByteOrder& order);
+
+// R/G/B order for each of the six strips (OpenRGB dled[0..5]). Slots 0 and 1
+// come from the kCmdGetInfo reply ([44..47], [48..51]), slots 2-5 from the
+// kCmdGetCalibration reply ([4..7] .. [16..19]). A missing or invalid word
+// leaves that slot unchanged (default R, G, B).
+void ParseInfoCalibration(const std::vector<uint8_t>& infoReport, ByteOrder (&slots)[6]);
+void ParseExtraCalibration(const std::vector<uint8_t>& calReport, ByteOrder (&slots)[6]);
 
 struct Info {
     uint8_t product = 0;

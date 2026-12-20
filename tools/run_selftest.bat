@@ -2,7 +2,7 @@
 echo === ClosedRGB self-test ===
 echo.
 echo Builds the latest ClosedRGB and tests it on your hardware.
-echo The pump lights, then the motherboard I/O cover and chipset light, will flash red, green, blue and white.
+echo The pump lights, then the motherboard lights (Lian Li fan and GPU on the ARGB header, I/O cover, chipset), will flash red, green, blue and white.
 echo Close iCUE first.
 echo.
 pause

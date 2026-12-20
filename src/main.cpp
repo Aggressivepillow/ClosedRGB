@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
                         std::cout << g->GetName() << ": "
                                   << (g->IsSimulated() ? "simulated"
                                       : st.live ? "live " + st.productName + " firmware " + st.firmware +
-                                                      " (onboard lights only)"
+                                                      " (ARGB headers, I/O cover, chipset)"
                                       : "not live") << "\n";
                         if (!st.lastColor.empty()) std::cout << "  Last colour: " << st.lastColor << "\n";
                         if (!st.lastError.empty()) std::cout << "  Last error: " << st.lastError << "\n";
