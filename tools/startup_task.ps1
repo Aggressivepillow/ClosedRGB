@@ -34,6 +34,8 @@ try {
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     Copy-Item (Join-Path $Source $exeName) $installDir -Force
     Copy-Item (Join-Path $Source "SmbusPIIX4.bin") $installDir -Force
+    $amd = Join-Path $Source "AMDFamily17.bin"
+    if (Test-Path $amd) { Copy-Item $amd $installDir -Force }
 
     $exe = Join-Path $installDir $exeName
     $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $installDir

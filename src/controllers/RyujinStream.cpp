@@ -1,0 +1,160 @@
+#include "controllers/RyujinStream.h"
+#include "Logger.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+
+namespace {
+
+// 5x7 glyphs, one byte per row, bit 4 = leftmost pixel.
+struct Glyph {
+    char c;
+    uint8_t rows[7];
+};
+constexpr Glyph kFont[] = {
+    {'0', {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}}, {'1', {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}},
+    {'2', {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}}, {'3', {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E}},
+    {'4', {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}}, {'5', {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}},
+    {'6', {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}}, {'7', {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}},
+    {'8', {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}}, {'9', {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}},
+    {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}}, {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
+    {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}}, {'D', {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}},
+    {'E', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}}, {'F', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}},
+    {'G', {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}}, {'H', {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
+    {'I', {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}}, {'J', {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C}},
+    {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}}, {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
+    {'M', {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}}, {'N', {0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11}},
+    {'O', {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}}, {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
+    {'Q', {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}}, {'R', {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
+    {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}}, {'T', {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
+    {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}}, {'V', {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}},
+    {'W', {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A}}, {'X', {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}},
+    {'Y', {0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04}}, {'Z', {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}},
+    {'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}}, {':', {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00}},
+    {'-', {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}}, {'/', {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00}},
+    {'%', {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03}}, {'*', {0x0C, 0x12, 0x12, 0x0C, 0x00, 0x00, 0x00}},
+    {' ', {0, 0, 0, 0, 0, 0, 0}},
+};
+constexpr int kAdvance = 6;  // 5 pixels + 1 gap
+
+const Glyph* Find(char c) {
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (const auto& g : kFont)
+        if (g.c == c) return &g;
+    return nullptr;
+}
+
+}  // namespace
+
+void Canvas::Fill(int x, int y, int w, int h, uint8_t r, uint8_t g, uint8_t b) {
+    const int x0 = std::max(0, x), y0 = std::max(0, y);
+    const int x1 = std::min(W, x + w), y1 = std::min(H, y + h);
+    for (int yy = y0; yy < y1; ++yy) {
+        for (int xx = x0; xx < x1; ++xx) {
+            const size_t i = (static_cast<size_t>(yy) * W + xx) * 3;
+            px_[i] = r;
+            px_[i + 1] = g;
+            px_[i + 2] = b;
+        }
+    }
+}
+
+void Canvas::VerticalGradient(uint32_t top, uint32_t bottom) {
+    for (int y = 0; y < H; ++y) {
+        auto mix = [&](int shift) {
+            const int a = (top >> shift) & 0xFF, b = (bottom >> shift) & 0xFF;
+            return static_cast<uint8_t>(a + (b - a) * y / (H - 1));
+        };
+        Fill(0, y, W, 1, mix(16), mix(8), mix(0));
+    }
+}
+
+int Canvas::TextWidth(const std::string& text, int scale) {
+    return text.empty() ? 0 : (static_cast<int>(text.size()) * kAdvance - 1) * scale;
+}
+
+void Canvas::Text(int x, int y, const std::string& text, int scale, uint8_t r, uint8_t g, uint8_t b) {
+    if (scale < 1) scale = 1;
+    int cx = x;
+    for (char c : text) {
+        const Glyph* gl = Find(c);
+        if (gl) {
+            for (int row = 0; row < 7; ++row)
+                for (int col = 0; col < 5; ++col)
+                    if (gl->rows[row] & (0x10 >> col)) Fill(cx + col * scale, y + row * scale, scale, scale, r, g, b);
+        }
+        cx += kAdvance * scale;
+    }
+}
+
+std::vector<uint8_t> Canvas::Bgr() const {
+    std::vector<uint8_t> out(px_.size());
+    for (size_t i = 0; i + 2 < px_.size(); i += 3) {
+        out[i] = px_[i + 2];
+        out[i + 1] = px_[i + 1];
+        out[i + 2] = px_[i];
+    }
+    return out;
+}
+
+Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame) {
+    Canvas c;
+    c.VerticalGradient(0x8000FF, 0x40E0D0);  // owner's theme: purple to turquoise
+    auto centered = [&](int y, const std::string& t, int scale) {
+        c.Text((Canvas::W - Canvas::TextWidth(t, scale)) / 2, y, t, scale, 255, 255, 255);
+    };
+    auto temp = [](const char* name, std::optional<float> v) {
+        char buf[32];
+        if (v) std::snprintf(buf, sizeof(buf), "%s %.0f*C", name, static_cast<double>(*v));
+        else std::snprintf(buf, sizeof(buf), "%s --", name);
+        return std::string(buf);
+    };
+    centered(12, "CLOSEDRGB", 4);
+    centered(62, temp("CPU", cpuC), 5);
+    centered(112, temp("GPU", gpuC), 5);
+    // Colour-order check: these must look red, green and blue.
+    const int bw = Canvas::W / 3;
+    c.Fill(0, 170, bw, 44, 255, 0, 0);
+    c.Fill(bw, 170, bw, 44, 0, 255, 0);
+    c.Fill(2 * bw, 170, Canvas::W - 2 * bw, 44, 0, 0, 255);
+    c.Text(bw / 2 - 9, 185, "R", 2, 255, 255, 255);
+    c.Text(bw + bw / 2 - 9, 185, "G", 2, 0, 0, 0);
+    c.Text(2 * bw + bw / 2 - 9, 185, "B", 2, 255, 255, 255);
+    c.Fill(0, 214, Canvas::W, 26, 0, 0, 0);
+    centered(220, "FRAME " + std::to_string(frame), 2);
+    return c;
+}
+
+RyujinStream::RyujinStream(std::unique_ptr<HidTransport> hid, std::unique_ptr<BulkOut> bulk)
+    : hid_(std::move(hid)), bulk_(std::move(bulk)) {}
+
+bool RyujinStream::SendHid(const std::vector<uint8_t>& frame, std::string* log) {
+    if (!hid_ || !RyujinII::AllowedFrame(frame) || !hid_->Write(frame)) return false;
+    if (log) {
+        // Note any reply (the cooler may stop answering once streaming).
+        std::vector<uint8_t> reply;
+        const int n = hid_->Read(reply, RyujinII::kReportSize, 300);
+        *log += RyujinII::Hex(frame, 8) + " -> " + (n > 0 ? RyujinII::Hex(reply, 12) : std::string("(no reply)")) +
+                "\n";
+    }
+    return true;
+}
+
+bool RyujinStream::Start(std::string& log) { return SendHid(RyujinII::BuildLiveStreamMode(), &log); }
+
+bool RyujinStream::SendFrame(const std::vector<uint8_t>& bgr) {
+    if (!bulk_ || bgr.size() != RyujinII::kStreamFrameBytes) return false;
+    if (!SendHid(RyujinII::BuildStreamStart(), nullptr)) return false;
+    // 4096-byte writes, the last one of exact length (230400 = 56 x 4096 + 1024).
+    for (size_t off = 0; off < bgr.size(); off += RyujinII::kBulkChunk) {
+        const size_t n = std::min(RyujinII::kBulkChunk, bgr.size() - off);
+        if (!bulk_->Write(bgr.data() + off, n)) return false;
+        ++chunks_;
+    }
+    return true;
+}
+
+void RyujinStream::Stop(std::string& log) {
+    if (!SendHid(RyujinII::BuildDefaultAnimation(), &log)) log += "could not send the ROG animation command\n";
+}

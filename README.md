@@ -18,12 +18,20 @@ GPL-2.0. No OpenRGB process required at runtime.
   without Administrator rights or PawnIO the RAM shows as simulated. ASUS Armoury Crate's
   Aura lighting service also drives this RAM and will fight ClosedRGB if it is running.
 - ASUS Ryujin II (`0B05:1988`) and Ryujin III family LCD (III WB `0B05:1B51`, 360, White, EVA,
-  Extreme): the screen's built-in hardware-monitor text mode shows the
-  cooler's liquid temperature, pump and pump-fan speed, refreshed every 2 s while output is on
-  (`--lcd-test` to try it). Only LCD text and sensor reads are sent: pump/fan speed, display
-  power, media/flash and firmware commands are refused in code, so Armoury Crate keeps the pump
-  and fans. Protocol from liquidctl, marzliak/asus-rog-protocol-notes (II) and
+  Extreme). Off by default, so another program (e.g. AIDA64) can own the screen;
+  `--lcd-mode text` turns on ClosedRGB's page in the screen's built-in hardware-monitor text mode:
+  CPU and GPU temperature plus the cooler's fan (III/WB) or liquid temperature and pump (II),
+  refreshed every 2 s (`--lcd-test` to try it). Only LCD text and sensor reads are sent: pump/fan
+  speed, display power, media/flash and firmware commands are refused in code, so Armoury Crate
+  keeps the pump and fans. Protocol from liquidctl, marzliak/asus-rog-protocol-notes (II) and
   zaclanzon/ryujin-iii-lcd-linux (III).
+- Ryujin picture stream (experimental, Windows): `--lcd-stream-test` sends a 320x240 test picture
+  with live temperatures to the screen for ~15 s over its WinUSB interface (the live mode AIDA64
+  uses), then returns to the ROG animation. Nothing is stored on the cooler. AIDA64's ROG AIO LCD
+  output must be off while it runs.
+- PC temperatures (`HostSensors`): AIDA64's shared memory when enabled (Preferences > Hardware
+  Monitoring > External Applications), else the AMD CPU's Tctl via PawnIO's signed
+  `AMDFamily17.bin` (Administrator) and Windows' own GPU temperature; `k10temp`/`amdgpu` on Linux.
 - Effects, profiles, defaults and the Ryujin screen preview all work in software.
 
 ## Features (current)

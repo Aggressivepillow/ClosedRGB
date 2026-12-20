@@ -4,6 +4,7 @@
 #include "controllers/RyujinIIProtocol.h"
 
 #include <cstdio>
+#include <initializer_list>
 
 namespace RyujinII {
 
@@ -29,6 +30,13 @@ static std::vector<uint8_t> Frame(uint8_t cmd) {
     std::vector<uint8_t> f(kReportSize, 0);
     f[0] = kReportId;
     f[1] = cmd;
+    return f;
+}
+
+static std::vector<uint8_t> Frame(uint8_t cmd, std::initializer_list<uint8_t> args) {
+    auto f = Frame(cmd);
+    size_t i = 2;
+    for (uint8_t b : args) f[i++] = b;
     return f;
 }
 
@@ -66,6 +74,15 @@ std::vector<uint8_t> BuildLine(int slot, const Line& line) {
         for (size_t i = 0; i < line.value.size(); ++i) f[kValueOffset + i] = static_cast<uint8_t>(line.value[i]);
     }
     return f;
+}
+
+std::vector<uint8_t> BuildLiveStreamMode() { return Frame(kSetMode, {kModeLiveStream, 0x00, 0x00}); }
+
+std::vector<uint8_t> BuildDefaultAnimation() { return Frame(kSetMode, {kModeDefaultAnimation, 0x00, 0x00}); }
+
+std::vector<uint8_t> BuildStreamStart(uint32_t n) {
+    return Frame(kStreamTransfer, {kStreamLive, static_cast<uint8_t>(n), static_cast<uint8_t>(n >> 8),
+                                   static_cast<uint8_t>(n >> 16), static_cast<uint8_t>(n >> 24)});
 }
 
 std::vector<uint8_t> BuildLayoutBeginIII() {
@@ -130,7 +147,13 @@ bool AllowedFrame(const std::vector<uint8_t>& f) {
         case kCheckSupport:
             return true;
         case kSetMode:
-            return f[2] == kModeHardwareMonitor;
+            return f[2] == kModeHardwareMonitor ||
+                   ((f[2] == kModeLiveStream || f[2] == kModeDefaultAnimation) && f[3] == 0 && f[4] == 0);
+        case kStreamTransfer:
+            // Only the live-stream announcement with exactly one 320x240 frame;
+            // never sub-code 02 (file upload into the cooler's storage).
+            return f[2] == kStreamLive && (f[3] | (f[4] << 8) | (f[5] << 16) | (uint32_t(f[6]) << 24)) ==
+                                              kStreamFrameBytes;
         case kSetLayout:
             // II: theme 02; III: 82 begin / 02 commit. Line count < 4, group <= 4.
             return (f[2] == 0x02 || f[2] == 0x82) && f[3] < kMaxLines && f[4] <= 4 && f[4] == f[5];
