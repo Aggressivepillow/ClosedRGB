@@ -23,6 +23,8 @@ struct Entry {
 };
 
 std::vector<Entry> Scan(SmbusBus& bus);
+// Same check at the given addresses only (SPD range 0x50-0x57 still skipped).
+std::vector<Entry> Scan(SmbusBus& bus, const std::vector<uint8_t>& addresses);
 
 // Human-readable report, one line per address that answered plus a summary.
 std::string Format(const std::string& busName, const std::vector<Entry>& entries);

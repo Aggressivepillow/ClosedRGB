@@ -13,12 +13,14 @@ GPL-2.0. No OpenRGB process required at runtime.
 - G.Skill RAM (ENE, SMBus via PawnIO, Administrator): `--ram-scan` finds the ENE chips
   read-only; `--ram-test` (`tools/run_ram_test.bat`) lights them per LED. Writes go only to
   chips that pass the ENE check within 0x70-0x73, never to the SPD chip, and nothing is saved
-  on the sticks. Not yet part of startup lighting.
+  on the sticks. Part of the startup lighting (per LED, 4 sticks) when run as Administrator;
+  without Administrator rights or PawnIO the RAM shows as simulated. ASUS Armoury Crate's
+  Aura lighting service also drives this RAM and will fight ClosedRGB if it is running.
 - Effects, profiles, defaults and the Ryujin II screen preview all work in software.
 
 ## Features (current)
 - CLI and ImGui GUI (dark grey + lilac)
-- Devices: Gigabyte X870E AORUS PRO X3D ICE (IT5711), G.Skill Trident Z Royal DDR5 (ENE DRAM x2),
+- Devices: Gigabyte X870E AORUS PRO X3D ICE (IT5711), G.Skill Trident Z Royal DDR5 (ENE DRAM x4),
   Corsair Commander Core XT, ASUS Ryujin II LCD (preview only)
 - 8 software effects with speed, brightness, hue, saturation and reverse
 - Default colors and named profiles, matched to devices by name
@@ -49,9 +51,12 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 
 ### Restore lighting at Windows login
 Double-click `tools/install_startup.bat`: it builds ClosedRGB, asks for the theme (pump fades
-white/purple/turquoise; motherboard, fan and GPU lights slowly circle purple/white/baby blue at
-60%) or one colour for everything, saves it, and starts `ClosedRGB_Background.exe` (no window)
-now and at every login. Run it again to change the lighting; `tools/remove_startup.bat` undoes it. No admin rights needed. The log
+white/purple/turquoise; motherboard, fan, GPU and RAM lights slowly circle purple/white/baby
+blue at 60%) or one colour for everything, saves it, and starts `ClosedRGB_Background.exe` (no
+window) now and at every login. Windows asks once for Administrator rights: the program is then
+installed to `%ProgramFiles%\ClosedRGB` and started by a `ClosedRGB` scheduled task with highest
+privileges, which the RAM needs. Say No and it uses a Startup-folder shortcut without the RAM.
+Run it again to change the lighting; `tools/remove_startup.bat` undoes it. The log
 is `%APPDATA%\ClosedRGB\background.log`. Don't run the GUI or CLI with `--live` at the same
 time (they would fight over the devices); `run_selftest.bat` pauses it for you.
 

@@ -6,11 +6,14 @@
 #   1. Gets/updates the code in %USERPROFILE%\ClosedRGB and builds it.
 #   2. Asks for the theme (pump fade, motherboard/fan/GPU slow circle) or one
 #      colour for everything, and saves it as the startup lighting.
-#   3. Copies ClosedRGB_Background.exe (no window) to
-#      %LOCALAPPDATA%\Programs\ClosedRGB and adds a shortcut to it in your
-#      Startup folder, then starts it now.
-# No admin rights needed. Pump/fan safety is unchanged: every Commander port
-# stays at fixed 100%.
+#   3. Asks once for Administrator rights (UAC) and, through startup_task.ps1,
+#      installs ClosedRGB_Background.exe (no window) to
+#      %ProgramFiles%\ClosedRGB with a scheduled task that starts it at login
+#      as Administrator, then starts it now. Administrator rights are needed
+#      for the RAM (PawnIO SMBus); the motherboard and pump work without.
+#      If you say No to the prompt, it falls back to the old Startup-folder
+#      shortcut (no admin, RAM not controlled).
+# Pump/fan safety is unchanged: every Commander port stays at fixed 100%.
 
 param([switch]$Remove)
 $ErrorActionPreference = "Stop"
@@ -19,16 +22,46 @@ $installDir = Join-Path $env:LOCALAPPDATA "Programs\ClosedRGB"
 $exeName = "ClosedRGB_Background.exe"
 $shortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "ClosedRGB.lnk"
 
+$taskScript = Join-Path $PSScriptRoot "startup_task.ps1"
+
 function Stop-Background {
-    Get-Process -Name "ClosedRGB_Background" -ErrorAction SilentlyContinue | Stop-Process -Force
+    # A copy started by the Administrator task cannot be stopped from here;
+    # startup_task.ps1 stops that one.
+    Get-Process -Name "ClosedRGB_Background" -ErrorAction SilentlyContinue |
+        Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
 }
+
+function Remove-OldShortcut {
+    if (Test-Path $shortcut) { Remove-Item $shortcut -Force }
+    if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Runs startup_task.ps1 as Administrator. Returns $true if it succeeded,
+# $false if it failed or the UAC prompt was declined.
+function Invoke-TaskScript([string[]]$taskArgs) {
+    $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$taskScript`"") + $taskArgs
+    try {
+        $p = Start-Process -FilePath "powershell.exe" -ArgumentList $argList -Verb RunAs -Wait -PassThru
+        return $p.ExitCode -eq 0
+    } catch {
+        return $false
+    }
+}
+
+$taskExists = $null -ne (Get-ScheduledTask -TaskName "ClosedRGB" -ErrorAction SilentlyContinue)
 
 if ($Remove) {
     Write-Host "=== Removing ClosedRGB from Windows startup ===" -ForegroundColor Cyan
     Stop-Background
-    if (Test-Path $shortcut) { Remove-Item $shortcut -Force }
-    if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+    Remove-OldShortcut
+    if ($taskExists) {
+        Write-Host "Windows will ask for Administrator rights to remove the login task." -ForegroundColor Yellow
+        if (-not (Invoke-TaskScript @("-Remove"))) {
+            Write-Host "Could not remove the ClosedRGB task (prompt declined?). Run this again." -ForegroundColor Red
+            exit 1
+        }
+    }
     Write-Host "Done. ClosedRGB will no longer start at login." -ForegroundColor Green
     exit 0
 }
@@ -71,7 +104,7 @@ Stop-Background
 Write-Host ""
 Write-Host "Lighting:" -ForegroundColor Yellow
 Write-Host "  1) Theme: pump fades white -> purple -> turquoise (15 s loop);"
-Write-Host "     motherboard, fan and GPU lights slowly circle purple, white, baby blue at 60%"
+Write-Host "     motherboard, fan, GPU and RAM lights slowly circle purple, white, baby blue at 60%"
 Write-Host "  2) One colour for everything"
 $choice = Read-Host "Pick 1 or 2 (Enter = 1)"
 if ($choice -eq "2") {
@@ -86,24 +119,39 @@ if ($choice -eq "2") {
     & $cli --device all --color "#8000FF" `
            --device commander --fade "#FFFFFF,#8000FF,#40E0D0:15" `
            --device x870e --brightness 60 --spin "#8000FF,#FFFFFF,#89CFF0:15" `
+           --device dram --brightness 60 --spin "#8000FF,#FFFFFF,#89CFF0:15" `
            --save
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not save the lighting." -ForegroundColor Red; exit 1 }
 }
 
-# Install a copy (so rebuilding never hits a running exe) and the shortcut.
-New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-Copy-Item $bg (Join-Path $installDir $exeName) -Force
-$shell = New-Object -ComObject WScript.Shell
-$lnk = $shell.CreateShortcut($shortcut)
-$lnk.TargetPath = Join-Path $installDir $exeName
-$lnk.WorkingDirectory = $installDir
-$lnk.Description = "ClosedRGB: restore lighting"
-$lnk.Save()
+# Preferred: Administrator login task (needed for the RAM). One UAC prompt.
+Write-Host ""
+Write-Host "Windows will now ask for Administrator rights, so ClosedRGB can also set the RAM" -ForegroundColor Yellow
+Write-Host "lighting at each login. Say No to skip the RAM (everything else still works)." -ForegroundColor Yellow
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$buildDir = Split-Path $bg
+if (Invoke-TaskScript @("-Source", "`"$buildDir`"", "-User", "`"$user`"")) {
+    Remove-OldShortcut
+    $mode = "task"
+} else {
+    Write-Host "No Administrator rights: using a Startup-folder shortcut instead (RAM not controlled)." -ForegroundColor Yellow
+    # Install a copy (so rebuilding never hits a running exe) and the shortcut.
+    New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+    Copy-Item $bg (Join-Path $installDir $exeName) -Force
+    $shell = New-Object -ComObject WScript.Shell
+    $lnk = $shell.CreateShortcut($shortcut)
+    $lnk.TargetPath = Join-Path $installDir $exeName
+    $lnk.WorkingDirectory = $installDir
+    $lnk.Description = "ClosedRGB: restore lighting"
+    $lnk.Save()
+    Start-Process -FilePath (Join-Path $installDir $exeName)
+    $mode = "shortcut"
+}
 
-Start-Process -FilePath (Join-Path $installDir $exeName)
 Start-Sleep -Seconds 13
 if (Get-Process -Name "ClosedRGB_Background" -ErrorAction SilentlyContinue) {
     Write-Host "`nDONE. ClosedRGB is running and will start at every login." -ForegroundColor Green
+    if ($mode -eq "task") { Write-Host "It runs as Administrator, so the RAM lighting is included." }
 } else {
     Write-Host "`nClosedRGB did not stay running. Log:" -ForegroundColor Red
 }

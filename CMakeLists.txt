@@ -111,6 +111,11 @@ if(WIN32)
     add_executable(ClosedRGB_Background WIN32 src/main.cpp)
     target_link_libraries(ClosedRGB_Background PRIVATE ClosedRGB_Core)
     target_compile_definitions(ClosedRGB_Background PRIVATE CLOSEDRGB_BACKGROUND_EXE)
+    # RAM lighting at login uses the same PawnIO module.
+    add_custom_command(TARGET ClosedRGB_Background POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/PawnIO/SmbusPIIX4.bin
+            $<TARGET_FILE_DIR:ClosedRGB_Background>/SmbusPIIX4.bin)
     if(MSVC)
         target_link_options(ClosedRGB_Background PRIVATE /ENTRY:mainCRTStartup)
     endif()
@@ -205,6 +210,7 @@ if(BUILD_TESTS)
         tests/test_gigabyte_it5711.cpp
         tests/test_ram_scan.cpp
         tests/test_ene_controller.cpp
+        tests/test_ram_lighting.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core

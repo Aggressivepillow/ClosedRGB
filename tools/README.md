@@ -59,11 +59,19 @@ On Linux you may need `sudo` or a udev rule to open hidraw devices.
 Use this as the starting point for implementing the real HID protocol in the controllers.
 
 ## install_startup.bat / remove_startup.bat (Windows)
-Builds ClosedRGB, asks for the theme (Enter) or one colour for everything, saves it, copies
-`ClosedRGB_Background.exe` to `%LOCALAPPDATA%\Programs\ClosedRGB`, adds a `ClosedRGB` shortcut
-to your Startup folder and starts it. It waits ~10 s after login for USB devices, then restores
-the lighting and keeps running with no window (fades and circling colours keep animating). `remove_startup.bat` stops it and removes the
-shortcut and the copy.
+Builds ClosedRGB, asks for the theme (Enter) or one colour for everything and saves it. Then
+one UAC prompt runs `startup_task.ps1` as Administrator: it copies `ClosedRGB_Background.exe`
+and `SmbusPIIX4.bin` to `%ProgramFiles%\ClosedRGB` (only Administrators can change it, since the
+program runs elevated) and registers a `ClosedRGB` scheduled task (at your login, highest
+privileges, no time limit), then starts it. Administrator rights are what PawnIO needs for the
+RAM. If you decline the prompt, it falls back to a Startup-folder shortcut to a copy in
+`%LOCALAPPDATA%\Programs\ClosedRGB` (no RAM). It waits ~10 s after login for USB devices, then
+restores the lighting and keeps running with no window (fades and circling colours keep
+animating). `remove_startup.bat` stops it and removes the task, the shortcut and the copies
+(one UAC prompt if the task exists).
+
+The RAM gets at most 4 updates a second and only when its colours change, plus a refresh every
+5 s. Stop the background copy before `run_ram_test.bat`, or the two fight over the RAM.
 
 ## run_ram_scan.bat (Windows, read-only)
 Builds ClosedRGB and runs `ClosedRGB_CLI --ram-scan` with Administrator rights (PawnIO needs

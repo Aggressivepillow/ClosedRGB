@@ -36,7 +36,7 @@ void Initialize() {
     if (IsElevated()) {
         LOG_INFO("Running with elevated privileges.");
     } else {
-        LOG_INFO("Not running elevated (fine for now: SMBus devices are not implemented).");
+        LOG_INFO("Not running elevated: RAM lighting (SMBus) is unavailable, everything else works.");
     }
     LOG_INFO("Settings folder: " << GetConfigDir());
 }

@@ -5,6 +5,7 @@
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/RyujinLCDController.h"
 #include "Config.h"
+#include "smbus/RamLighting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,8 +50,13 @@ void DeviceManager::DetectDevices() {
     // Detect() decides whether it is present.
     std::vector<std::unique_ptr<RGBDevice>> candidates;
     candidates.push_back(std::make_unique<GigabyteIT5711>());
-    candidates.push_back(std::make_unique<ENE_DRAM>(0x70));
-    candidates.push_back(std::make_unique<ENE_DRAM>(0x72));
+    // RAM: one device per stick, 0x70-0x73 (the owner's four sticks). Real
+    // when the RAM SMBus can be opened (Windows, Administrator, PawnIO);
+    // simulated otherwise, so saved settings keep the same names either way.
+    // The old devices (and their bus) were released by clear() above.
+    std::shared_ptr<RamLighting> ram = OpenRamLighting();
+    for (int a = RamLighting::kFirstAddress; a <= RamLighting::kLastAddress; ++a)
+        candidates.push_back(std::make_unique<ENE_DRAM>(static_cast<uint8_t>(a), ram));
     candidates.push_back(std::make_unique<CorsairCommanderCoreXT>());
     candidates.push_back(std::make_unique<RyujinLCDController>());
 

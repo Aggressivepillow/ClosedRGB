@@ -22,9 +22,11 @@ static std::string Hex(int v) {
     return buf;
 }
 
-std::vector<Entry> Scan(SmbusBus& bus) {
+std::vector<Entry> Scan(SmbusBus& bus) { return Scan(bus, EneAddresses()); }
+
+std::vector<Entry> Scan(SmbusBus& bus, const std::vector<uint8_t>& addresses) {
     std::vector<Entry> out;
-    for (uint8_t addr : EneAddresses()) {
+    for (uint8_t addr : addresses) {
         if (addr >= 0x50 && addr <= 0x57) continue;  // SPD hub range: never
         Entry e;
         e.address = addr;
