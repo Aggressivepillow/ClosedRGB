@@ -357,12 +357,15 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     }
     // Load label and percentage, large (owner: "make the load and % larger").
     const int ly = by + bh + 8;
-    outline(c, bx, ly, "LOAD " + Num(host.cpuLoad, "%.0f%%"), 3, 3);
-    c.GlowText(bx, ly, "LOAD", 3, kPink, 0x5A0A4A);
-    c.GlowText(bx + Canvas::TextWidth("LOAD ", 3), ly, Num(host.cpuLoad, "%.0f%%"), 3, kWhite, kPink);
+    // Centred under the bar (owner: "make load and % centered").
+    const std::string loadText = "LOAD " + Num(host.cpuLoad, "%.0f%%");
+    const int lx = (W - Canvas::TextWidth(loadText, 3)) / 2;
+    outline(c, lx, ly, loadText, 3, 3);
+    c.GlowText(lx, ly, "LOAD", 3, kPink, 0x5A0A4A);
+    c.GlowText(lx + Canvas::TextWidth("LOAD ", 3), ly, Num(host.cpuLoad, "%.0f%%"), 3, kWhite, kPink);
     {
         const std::string tag = (frame % 2 == 0) ? "SYS OK -" : "SYS OK  ";
-        text(c, W - 16 - Canvas::TextWidth(tag, 1), ly + 7, tag, 1, kCyan);
+        text(c, (W - Canvas::TextWidth(tag, 1)) / 2, H - 12, tag, 1, kCyan);  // bottom centre, clear of the load line
     }
 
     if (takeover >= 0 && takeover < 6) drawSkull(takeover + 1);  // skull over the readings
