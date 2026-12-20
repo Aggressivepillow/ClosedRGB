@@ -25,7 +25,7 @@ option(FETCH_HIDAPI "Download and build hidapi if it is not installed" ${_fetch_
 
 # Third-party sources are pinned to the commit behind each release tag, so a
 # moved tag cannot change what gets built.
-#   imgui v1.91.0, glfw 3.4, googletest v1.15.2, hidapi 0.14.0
+#   imgui v1.91.0, glfw 3.4, googletest v1.15.2, hidapi 0.16.0
 
 #-----------------------------------------------------------#
 # hidapi (optional): USB HID device detection
@@ -52,7 +52,7 @@ if(NOT TARGET hidapi::hidapi AND FETCH_HIDAPI)
     FetchContent_Declare(
         hidapi
         GIT_REPOSITORY https://github.com/libusb/hidapi.git
-        GIT_TAG d3013f0af3f4029d82872c1a9487ea461a56dee4 # hidapi-0.14.0
+        GIT_TAG 750c87abb03282a237297052b84522e6bb3c0616 # hidapi-0.16.0
     )
     FetchContent_MakeAvailable(hidapi)
 endif()
