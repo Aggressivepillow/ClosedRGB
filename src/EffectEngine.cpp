@@ -139,6 +139,31 @@ std::vector<Color> Twinkle(const std::vector<Color>& pal, float t, int count) {
 
 constexpr int kTwinkleLeds = 60;  // longer than a GPU strip, so no visible repeat
 
+// Solid Glitch: pal[0] held solid; during a burst the colour (or, on a strip,
+// each LED) breaks to one of the accent colours pal[1..]. Mode 0 flickers
+// between the base and black, 1 scrambles accents per LED, 2 flickers between
+// accents every slot, 3 flashes one accent flat.
+Color SolidGlitchAccent(const std::vector<Color>& pal, uint32_t bits) {
+    if (pal.size() < 2) return Color(0, 0, 0);
+    return pal[1 + bits % (pal.size() - 1)];
+}
+
+std::vector<Color> SolidGlitchStrip(const std::vector<Color>& pal, const GlitchState& g, int count) {
+    std::vector<Color> out(static_cast<size_t>(count), pal.front());
+    if (!g.active) return out;
+    for (int i = 0; i < count; ++i) {
+        const uint32_t h = Mix32(g.bits + static_cast<uint32_t>(i) * 31u);
+        Color& c = out[static_cast<size_t>(i)];
+        switch (g.mode) {
+            case 0: if ((h & 3u) != 0) c = Color(0, 0, 0); break;   // dropout, a few hang on
+            case 1: c = SolidGlitchAccent(pal, h); break;           // scramble
+            case 2: if (h % 3 != 0) c = SolidGlitchAccent(pal, g.bits >> 4); break;  // tear
+            default: c = SolidGlitchAccent(pal, g.bits >> 4); break;  // flat flash
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 Color EffectEngine::Update() {
@@ -255,6 +280,14 @@ Color EffectEngine::Update() {
             break;
         }
 
+        case EffectType::SolidGlitch: {
+            // Single colour: pal[0] solid; bursts flash an accent (or black).
+            std::vector<Color> pal = current_.palette;
+            if (pal.empty()) pal = {current_.color};
+            result = SolidGlitchColorAt(pal, GetElapsed());
+            break;
+        }
+
         case EffectType::Pattern:  // single-colour view of a pattern: its first colour
             result = current_.palette.empty() ? current_.color : current_.palette[0];
             break;
@@ -269,9 +302,18 @@ Color EffectEngine::Update() {
     return ApplyBrightness(result, current_.brightness);
 }
 
+Color EffectEngine::SolidGlitchColorAt(const std::vector<Color>& pal, float seconds) {
+    if (pal.empty()) return Color(0, 0, 0);
+    const GlitchState g = GlitchAt(seconds);
+    if (!g.active) return pal.front();
+    if (g.mode == 0) return ((g.bits >> 2) & 1u) ? Color(0, 0, 0) : pal.front();  // dropout flicker (bits % 4 == 0 here)
+    if (pal.size() < 2) return pal.front();
+    return SolidGlitchAccent(pal, g.mode == 3 ? g.bits >> 4 : g.bits);
+}
+
 bool EffectEngine::IsPatternEffect() const {
     return (current_.type == EffectType::Pattern || current_.type == EffectType::Spin ||
-            current_.type == EffectType::Glitch) &&
+            current_.type == EffectType::Glitch || current_.type == EffectType::SolidGlitch) &&
            current_.palette.size() > 1;
 }
 
@@ -285,6 +327,8 @@ std::vector<Color> EffectEngine::PatternAt(float seconds) const {
     const auto& pal = current_.palette;
     if (current_.type == EffectType::Pattern) {
         out = pal;
+    } else if (current_.type == EffectType::SolidGlitch) {
+        out = SolidGlitchStrip(pal, GlitchAt(seconds), kTwinkleLeds);
     } else {
         // Spin: a gradient of kSpinLedsPerColor LEDs per colour, shifted
         // along the strip so the colours travel round a fan ring.

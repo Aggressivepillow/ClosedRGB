@@ -678,10 +678,12 @@ int main(int argc, char** argv) {
             e.brightness = brightness;
             requests.push_back({deviceFilter, e});
             ++i;
-        } else if (arg == "--fade" || arg == "--pattern" || arg == "--spin" || arg == "--glitch") {
+        } else if (arg == "--fade" || arg == "--pattern" || arg == "--spin" || arg == "--glitch" ||
+                   arg == "--solid-glitch") {
             const EffectType type = arg == "--fade" ? EffectType::ColorFade
                                   : arg == "--pattern" ? EffectType::Pattern
                                   : arg == "--glitch" ? EffectType::Glitch
+                                  : arg == "--solid-glitch" ? EffectType::SolidGlitch
                                                        : EffectType::Spin;
             Effect e;
             if (i + 1 >= argc || !ParsePaletteEffect(argv[i + 1], type, brightness, e)) {
@@ -737,16 +739,18 @@ int main(int argc, char** argv) {
             std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--background]\n"
                       << "                     [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B[,...][:sec]\n"
                       << "                      | --pattern #A,#B[,...] | --spin #A,#B[,...][:sec]\n"
-                      << "                      | --glitch #A,#B[,...][:sec]]... [--save]\n"
+                      << "                      | --glitch #A,#B[,...][:sec]\n"
+                      << "                      | --solid-glitch #A,#B[,...]]... [--save]\n"
                       << "  --device   apply the following lighting options only to devices whose name\n"
                       << "             contains this text (e.g. commander, x870e); 'all' = every device\n"
-                      << "  --brightness  percent (1-100) for the following --color/--fade/--pattern/--spin/--glitch\n"
+                      << "  --brightness  percent (1-100) for the following --color/--fade/--pattern/--spin/--glitch/--solid-glitch\n"
                       << "  --color    static colour\n"
                       << "  --fade     smooth loop through the colours (default 15 s per loop)\n"
                       << "  --pattern  static: the colours repeated LED by LED (motherboard headers)\n"
                       << "  --spin     the colours circle slowly round the LEDs (default 15 s per loop);\n"
                       << "             single-colour devices fade through them instead\n"
                       << "  --glitch   like --spin, broken up by short cyberpunk glitch bursts\n"
+                      << "  --solid-glitch  first colour solid; the glitch bursts break it to the others\n"
                       << "  --save     save the result as the startup lighting and exit\n"
                       << "  --background  restore the saved colours with hardware output on and\n"
                       << "             keep running without a prompt (used at Windows login)\n"
@@ -775,7 +779,7 @@ int main(int argc, char** argv) {
     }
 
     if (saveAndExit && requests.empty()) {
-        std::cerr << "--save needs --color, --fade, --pattern, --spin or --glitch\n";
+        std::cerr << "--save needs --color, --fade, --pattern, --spin, --glitch or --solid-glitch\n";
         return 2;
     }
 

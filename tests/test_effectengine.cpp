@@ -157,6 +157,53 @@ TEST(PaletteTest, SpinNeedsTwoColours) {
     EXPECT_TRUE(engine.PatternAt(1.0f).empty());
 }
 
+TEST(PaletteTest, SolidGlitchHoldsWhiteAndBreaksToAccents) {
+    Effect sg;
+    ASSERT_TRUE(EffectManager::FindBuiltIn("solid glitch", sg));
+    EXPECT_EQ(sg.type, EffectType::SolidGlitch);
+    const std::vector<Color> pal = {Color(255, 255, 255), Color(128, 0, 255), Color(0, 240, 255)};
+    ASSERT_EQ(sg.palette, pal);
+
+    // Single colour (the pump): 40 s at 50 ms steps.
+    int base = 0, purple = 0, cyan = 0, black = 0;
+    for (int i = 0; i < 800; ++i) {
+        const Color c = EffectEngine::SolidGlitchColorAt(pal, i * 0.05f);
+        if (c == pal[0]) ++base;
+        else if (c == pal[1]) ++purple;
+        else if (c == pal[2]) ++cyan;
+        else if (c == Color(0, 0, 0)) ++black;
+        else ADD_FAILURE() << "unexpected colour " << c.ToHex();
+    }
+    EXPECT_GT(base, 700);  // mostly solid white
+    EXPECT_GT(purple, 0);
+    EXPECT_GT(cyan, 0);
+    EXPECT_GT(black, 0);   // dropout flicker
+    // Bursts are short: at most 0.6 s of every 4 s window.
+    EXPECT_LE(800 - base, 10 * 12 + 10);
+
+    // Strip view: all white between bursts, accents/black only during them.
+    EffectEngine engine;
+    engine.SetEffect(sg);
+    ASSERT_TRUE(engine.IsPatternEffect());
+    int brokenFrames = 0;
+    for (int i = 0; i < 800; ++i) {
+        const auto g = engine.PatternAt(i * 0.05f);
+        ASSERT_EQ(g.size(), 60u);
+        bool broken = false;
+        for (const auto& c : g) {
+            if (c != pal[0]) broken = true;
+            EXPECT_TRUE(c == pal[0] || c == pal[1] || c == pal[2] || c == Color(0, 0, 0)) << c.ToHex();
+        }
+        brokenFrames += broken;
+    }
+    EXPECT_GT(brokenFrames, 0);
+    EXPECT_LT(brokenFrames, 130);
+
+    EffectType t;
+    ASSERT_TRUE(EffectManager::TypeFromName("solid glitch", t));
+    EXPECT_EQ(t, EffectType::SolidGlitch);
+}
+
 TEST(PaletteTest, GlitchIsTwinkleWithBursts) {
     EffectEngine engine;
     Effect glitch;
