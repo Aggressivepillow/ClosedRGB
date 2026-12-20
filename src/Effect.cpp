@@ -17,7 +17,10 @@ std::vector<Effect> EffectManager::GetBuiltInEffects() {
         {EffectType::Pattern, Color(128, 0, 255), 1.0f, 1.0f, 0.0f, 1.0f, false, "Pattern",
          {Color(128, 0, 255), Color(255, 255, 255), Color(64, 224, 208)}},
         {EffectType::Spin, Color(128, 0, 255), 1.0f, 1.0f, 0.0f, 1.0f, false, "Spin",
-         {Color(128, 0, 255), Color(255, 255, 255), Color(64, 224, 208)}}
+         {Color(128, 0, 255), Color(255, 255, 255), Color(64, 224, 208)}},
+        // Matches the cooler screen: cyan, hot pink, purple.
+        {EffectType::Glitch, Color(0, 240, 255), 1.0f, 1.0f, 0.0f, 1.0f, false, "Glitch",
+         {Color(0, 240, 255), Color(255, 43, 214), Color(128, 0, 255)}}
     };
 }
 
@@ -52,6 +55,7 @@ std::string EffectManager::NameOf(EffectType type) {
         case EffectType::ColorFade: return "Color Fade";
         case EffectType::Pattern: return "Pattern";
         case EffectType::Spin: return "Spin";
+        case EffectType::Glitch: return "Glitch";
     }
     return "Static";
 }
@@ -72,7 +76,7 @@ bool EffectManager::TypeFromName(const std::string& name, EffectType& out) {
         EffectType::Static, EffectType::Breathing, EffectType::ColorCycle,
         EffectType::Starlight, EffectType::Raindrops, EffectType::Wave,
         EffectType::Spectrum, EffectType::Off, EffectType::ColorFade,
-        EffectType::Pattern, EffectType::Spin
+        EffectType::Pattern, EffectType::Spin, EffectType::Glitch
     };
     for (EffectType t : all) {
         if (EqualsIgnoreCase(name, NameOf(t))) {
