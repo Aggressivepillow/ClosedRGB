@@ -70,12 +70,6 @@ bool WaitFor(Pred pred, std::chrono::milliseconds timeout) {
     return pred();
 }
 
-std::string Join(const std::vector<int>& v) {
-    std::string s;
-    for (size_t i = 0; i < v.size(); ++i) s += (i ? ", " : "") + std::to_string(v[i]);
-    return s;
-}
-
 void SoftwareChecks(Report& r, DeviceManager& mgr) {
     r.Expect("Devices registered", !mgr.GetDevices().empty(),
              std::to_string(mgr.GetDevices().size()) + " device(s)");
@@ -144,17 +138,23 @@ void CorsairChecks(Report& r, DeviceManager& mgr, bool live) {
         return;
     }
 
-    r.Expect("All fan ports fixed at 100%", st.fansAtMax);
+    r.Expect("All pump/fan ports fixed at 100%", st.fansAtMax);
 
-    int spinning = 0, connectedFans = 0;
+    // Ports may hold fans or a pump (the owner's D5 pump is on one), so name
+    // them by port number rather than calling everything a fan.
+    int spinning = 0, connectedPorts = 0;
+    std::string ports;
     for (size_t i = 0; i < st.fanRpm.size(); ++i) {
         const bool conn = i < st.fanConnected.size() ? st.fanConnected[i] : st.fanRpm[i] > 0;
-        connectedFans += conn;
-        spinning += (conn && st.fanRpm[i] > 0);
+        if (!conn) continue;
+        connectedPorts += 1;
+        spinning += (st.fanRpm[i] > 0);
+        ports += (ports.empty() ? "" : ", ") + std::string("port ") + std::to_string(i + 1) + ": " +
+                 std::to_string(st.fanRpm[i]) + " RPM";
     }
-    r.Expect("Connected fans are spinning", connectedFans > 0 && spinning == connectedFans,
-             std::to_string(spinning) + "/" + std::to_string(connectedFans) + " spinning; RPM: " +
-                 Join(st.fanRpm));
+    r.Expect("Connected pump/fan ports are spinning", connectedPorts > 0 && spinning == connectedPorts,
+             std::to_string(spinning) + "/" + std::to_string(connectedPorts) + " spinning" +
+                 (ports.empty() ? std::string() : " (" + ports + ")"));
 
     std::string temps;
     for (float t : st.probeTempsC) {
@@ -163,7 +163,7 @@ void CorsairChecks(Report& r, DeviceManager& mgr, bool live) {
     r.Add("Temperature probe", temps.empty() ? Result::Skip : Result::Pass,
           temps.empty() ? "no probe reading" : temps);
 
-    // Visual: watch the fans/LEDs change colour.
+    // Visual: watch the pump/fan LEDs change colour.
     const Color seq[] = {Color(0, 255, 0), Color(0, 0, 255), Color(255, 255, 255)};
     for (const Color& c : seq) {
         mgr.SetColor(index, c.r, c.g, c.b);
