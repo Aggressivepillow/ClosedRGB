@@ -23,16 +23,18 @@ These will be refined once real device IDs and testing are available.
     LED_C = idx 4 (12 V header), I/O Cover = idx 9, Chipset Accent = idx 10.
   - Every zone ClosedRGB drives is an addressable strip, and whether it shows the effect or
     per-LED data depends on its strip mode (`CC 32 <mask>`, one bit per strip: D_LED1 0x01,
-    D_LED2 0x02, D_LED3 0x08, onboard 0x20/0x40). Other software can leave it either way and
-    it cannot be read back, so each colour is sent both ways: effect packets + apply, then
-    direct packets (byte offset LE16 at [2..3], byte count at [4], 19 LEDs from [5]).
+    D_LED2 0x02, D_LED3 0x08, D_LED4 0x10, onboard 0x20/0x40; a set bit = direct). After a
+    cold boot with no vendor software the board runs a stored rainbow, so on open ClosedRGB
+    does what OpenRGB does: zone reset `CC <reg> 00 00` for 0x20-0x23, 0x25-0x27 and
+    0x90-0x92 (never LED_C's 0x24), `CC 28 EF 07` (OpenRGB's FF 07 without bit 4), then
+    `CC 32 7B` (all strips direct, OpenRGB's mask for 048D:5711) and a 50 ms wait. Each
+    colour is still sent both ways: effect packets + apply, then direct packets (byte offset LE16 at [2..3], byte count at [4], 19 LEDs from [5]).
   - Direct headers: D_LED1 `0x58`, D_LED2 `0x59`, D_LED3 `0x62`, I/O cover `0x64`, chipset
     `0x65`. R/G/B order per strip: dled[0..1] from the `CC 60` reply ([44..47], [48..51]),
     dled[2..5] from `CC 61` ([4..7] .. [16..19]). 120 LEDs are written per header, 32 per
     onboard strip.
   - ClosedRGB drives idx 5, 6, 7, 9 and 10 with one colour. It never writes LED_C (idx 4, the
-    12 V header), and never sends the zone reset (`CC 20..27`, `CC 90..92`), the strip mode
-    switch (`CC 32`), LED counts (`CC 34`), calibration writes (`CC 33`) or the flash save
+    12 V header) or its register `CC 24`, and never sends LED counts (`CC 34`), calibration writes (`CC 33`) or the flash save
     (`CC 5E`).
 
 ## G.Skill Trident Z Royal DDR5 (ENE)

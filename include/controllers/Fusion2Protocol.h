@@ -26,12 +26,30 @@ constexpr uint16_t kUsage = 0x00CC;
 // Commands (second byte of a packet).
 constexpr uint8_t kCmdApply = 0x28;
 constexpr uint8_t kCmdBeat = 0x31;       // hardware audio-sync mode
+constexpr uint8_t kCmdStripMode = 0x32;  // per strip: built-in effect or direct colours
 constexpr uint8_t kCmdLampArray = 0x48;  // Windows Dynamic Lighting control
 constexpr uint8_t kCmdGetInfo = 0x60;
 constexpr uint8_t kCmdGetCalibration = 0x61;  // IT5711: byte order of strips 2-5
 
 constexpr uint8_t kEffectStatic = 1;
 constexpr uint8_t kSupportsLampArray = 0x02;  // bit in Info::supportFlags
+
+// CC 32 mask that puts every addressable strip of the IT5711 into direct mode,
+// as OpenRGB's SetStripBuiltinEffectState(-1, false) does for 048D:5711:
+// D_LED1 0x01, D_LED2 0x02, D_LED3 0x08, D_LED4 0x10, onboard 0x20 and 0x40.
+// A set bit turns that strip's built-in effect off. Bit 0x04 is not a strip.
+constexpr uint8_t kDirectModeAllStrips = 0x01 | 0x02 | 0x08 | 0x10 | 0x20 | 0x40;
+
+// LED_C, the 12 V RGB header (idx 4, effect register 0x24): never written.
+constexpr int kLedCIndex = 4;
+
+// Zone reset packets OpenRGB's ResetController sends (CC <reg> 00 00 for
+// 0x20..0x27 and 0x90..0x92), minus LED_C's 0x24. This clears any stored
+// effect, including a whole-board rainbow wave on idx 2, from every zone.
+std::vector<std::vector<uint8_t>> BuildZoneResets();
+
+// Apply mask for those resets: idx 0-10 except LED_C (OpenRGB: FF 07).
+constexpr uint32_t kResetApplyMask = 0x7FFu & ~(1u << kLedCIndex);
 
 // One lighting zone, identified by its LED index (0..10). Every zone ClosedRGB
 // drives is also an addressable strip: `directHeader` is the packet header for

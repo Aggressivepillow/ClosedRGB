@@ -85,13 +85,15 @@ static GigabyteIT5711::TransportFactory FactoryFor(std::shared_ptr<FakeIt5711Sta
     };
 }
 
-// Header bytes a packet may legally carry: info, lamp array, beat, apply and
-// the effect and direct headers of the driven zones. Anything else (LED_C
-// 0x24, D_LED4 0x63, the strip mode switch 0x32, flash save 0x5E, calibration 0x33,
-// LED counts 0x34) must never be sent.
+// Header bytes a packet may legally carry: info, lamp array, beat, strip mode,
+// apply, zone resets (all effect registers but LED_C's) and the direct headers
+// of the driven zones. Anything else (LED_C 0x24, D_LED4 0x63, flash save
+// 0x5E, calibration 0x33, LED counts 0x34) must never be sent.
 static bool AllowedHeader(uint8_t h) {
+    if (h == 0x24) return false;
+    if ((h >= 0x20 && h <= 0x27) || (h >= 0x90 && h <= 0x92)) return true;
     if (h == F2::kCmdGetInfo || h == F2::kCmdGetCalibration || h == F2::kCmdLampArray ||
-        h == F2::kCmdBeat || h == F2::kCmdApply)
+        h == F2::kCmdBeat || h == F2::kCmdStripMode || h == F2::kCmdApply)
         return true;
     for (const auto& z : F2::LightingZones()) {
         const int effectHeader = z.ledIndex < 8 ? 0x20 + z.ledIndex : 0x90 + (z.ledIndex - 8);
@@ -227,35 +229,46 @@ TEST(GigabyteIT5711Device, LiveSendsColorToHeadersAndOnboardButNotLedC) {
     }
     HardwareOutput::SetEnabled(false);
 
-    // info, calibration, lamp array off, beat off, 5 effects, apply, direct data
-    ASSERT_GE(st->sent.size(), 10u);
+    // info, calibration, lamp array off, beat off, 10 zone resets + apply,
+    // strips direct, 5 effects, apply, direct data
+    ASSERT_GE(st->sent.size(), 22u);
     EXPECT_EQ(st->sent[0][1], F2::kCmdGetInfo);
     EXPECT_EQ(st->sent[1][1], F2::kCmdGetCalibration);
     EXPECT_EQ(st->sent[2][1], F2::kCmdLampArray);
     EXPECT_EQ(st->sent[2][2], 0);
     EXPECT_EQ(st->sent[3][1], F2::kCmdBeat);
     EXPECT_EQ(st->sent[3][2], 0);
+    const uint8_t resets[] = {0x20, 0x21, 0x22, 0x23, 0x25, 0x26, 0x27, 0x90, 0x91, 0x92};
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_EQ(st->sent[4 + i][1], resets[i]);
+        for (size_t k = 2; k < F2::kPacketSize; ++k) EXPECT_EQ(st->sent[4 + i][k], 0);
+    }
+    EXPECT_EQ(st->sent[14][1], F2::kCmdApply);
+    EXPECT_EQ(st->sent[14][2], 0xEF);  // OpenRGB's FF 07 without LED_C (bit 4)
+    EXPECT_EQ(st->sent[14][3], 0x07);
+    EXPECT_EQ(st->sent[15][1], F2::kCmdStripMode);
+    EXPECT_EQ(st->sent[15][2], 0x7B);  // OpenRGB's all-strips mask for 048D:5711
     const uint8_t effects[] = {0x25, 0x26, 0x27, 0x91, 0x92};
     for (int i = 0; i < 5; ++i) {
-        EXPECT_EQ(st->sent[4 + i][1], effects[i]);
-        EXPECT_EQ(st->sent[4 + i][16], 10);  // red
-        EXPECT_EQ(st->sent[4 + i][15], 20);  // green
-        EXPECT_EQ(st->sent[4 + i][14], 30);  // blue
+        EXPECT_EQ(st->sent[16 + i][1], effects[i]);
+        EXPECT_EQ(st->sent[16 + i][16], 10);  // red
+        EXPECT_EQ(st->sent[16 + i][15], 20);  // green
+        EXPECT_EQ(st->sent[16 + i][14], 30);  // blue
     }
-    EXPECT_EQ(st->sent[9][1], F2::kCmdApply);
-    EXPECT_EQ(st->sent[9][2], 0xE0);  // idx 5, 6, 7
-    EXPECT_EQ(st->sent[9][3], 0x06);  // idx 9, 10
+    EXPECT_EQ(st->sent[21][1], F2::kCmdApply);
+    EXPECT_EQ(st->sent[21][2], 0xE0);  // idx 5, 6, 7
+    EXPECT_EQ(st->sent[21][3], 0x06);  // idx 9, 10
 
     // Direct data: 120 LEDs = 7 packets per header, 32 LEDs = 2 per onboard strip.
     std::map<uint8_t, int> direct;
     std::map<uint8_t, std::vector<uint8_t>> first;
-    for (size_t i = 10; i < st->sent.size(); ++i) {
+    for (size_t i = 22; i < st->sent.size(); ++i) {
         const uint8_t h = st->sent[i][1];
         if (!direct[h]++) first[h] = st->sent[i];
     }
     EXPECT_EQ(direct[0x58], 7); EXPECT_EQ(direct[0x59], 7); EXPECT_EQ(direct[0x62], 7);
     EXPECT_EQ(direct[0x64], 2); EXPECT_EQ(direct[0x65], 2);
-    EXPECT_EQ(st->sent.size(), 10u + 7 * 3 + 2 * 2);
+    EXPECT_EQ(st->sent.size(), 22u + 7 * 3 + 2 * 2);
     // I/O cover uses its calibration (G,R,B); D_LED1 uses the default (R,G,B).
     EXPECT_EQ(first[0x64][5], 20); EXPECT_EQ(first[0x64][6], 10); EXPECT_EQ(first[0x64][7], 30);
     EXPECT_EQ(first[0x58][5], 10); EXPECT_EQ(first[0x58][6], 20); EXPECT_EQ(first[0x58][7], 30);
@@ -368,6 +381,7 @@ TEST(GigabyteIT5711Device, OnboardLedsCanHaveTheirOwnColour) {
     bool sawHeader = false, sawOnboard = false;
     for (const auto& p : st->sent) {
         EXPECT_TRUE(AllowedHeader(p[1])) << int(p[1]);
+        if (p[11] == 0) continue;  // zone reset at open, not an effect
         if (p[1] >= 0x25 && p[1] <= 0x27) {  // header effects: B,G,R at 14..16
             EXPECT_EQ(p[16], 10);
             EXPECT_EQ(p[14], 0);
@@ -395,6 +409,7 @@ TEST(GigabyteIT5711Device, OnboardFollowsHeadersUntilSetSeparately) {
     }
     bool sawOnboard = false;
     for (const auto& p : st->sent) {
+        if (p[11] == 0) continue;  // zone reset at open, not an effect
         if (p[1] == 0x91 || p[1] == 0x92) {
             EXPECT_EQ(p[15], 50);
             sawOnboard = true;

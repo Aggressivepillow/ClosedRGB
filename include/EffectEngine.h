@@ -20,6 +20,10 @@ public:
     // brightness applied. Empty if the effect is not a per-LED one.
     std::vector<Color> UpdatePattern();
     std::vector<Color> PatternAt(float seconds) const;
+    // Single-colour Solid Glitch at `seconds` (before brightness): pal[0],
+    // broken by one glitch burst every `interval` seconds to an accent
+    // pal[1..] or a black dropout.
+    static Color SolidGlitchColorAt(const std::vector<Color>& pal, float seconds, float interval = 15.0f);
 
     float GetElapsed() const;
 

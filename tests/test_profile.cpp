@@ -175,6 +175,20 @@ TEST(ProfileFormatTest, PaletteRoundTrip) {
     EXPECT_EQ(gl.devices[0].effect.name, "Glitch");
     EXPECT_EQ(gl.devices[0].effect.palette, glitch.palette);
     std::remove(path.c_str());
+
+    // So does Solid Glitch (name has a space).
+    Profile sp;
+    sp.name = "Pump";
+    Effect sg = EffectManager::Create(EffectType::SolidGlitch, Color(255, 255, 255), 1.0f, 1.0f);
+    sg.palette = {Color(255, 255, 255), Color(128, 0, 255), Color(0, 240, 255)};
+    sp.devices.push_back({"Corsair Commander Core XT", Color(255, 255, 255), sg});
+    ASSERT_TRUE(ProfileManager::Save(path, sp));
+    Profile sl;
+    ASSERT_TRUE(ProfileManager::Load(path, sl));
+    ASSERT_EQ(sl.devices.size(), 1u);
+    EXPECT_EQ(sl.devices[0].effect.type, EffectType::SolidGlitch);
+    EXPECT_EQ(sl.devices[0].effect.palette, sg.palette);
+    std::remove(path.c_str());
 }
 
 TEST(ProfileFormatTest, LoadsOriginalFormat) {

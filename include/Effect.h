@@ -17,9 +17,11 @@ enum class EffectType {
     Pattern,    // static: `palette` repeated across the LEDs (no animation)
     Spin,       // `palette` as a smooth gradient circling round the LEDs;
                 // one loop = 15 s / speed (single-LED devices fade instead)
-    Glitch      // a starry-night twinkle in the palette colours, broken up by
+    Glitch,     // a starry-night twinkle in the palette colours, broken up by
                 // short cyberpunk glitch bursts (blackout flicker, scrambles,
                 // white sparks, flat flashes): one 0.3-0.6 s burst per 4 s
+    SolidGlitch // the first palette colour held solid; the same glitch bursts
+                // flash, flicker or scramble it to the other palette colours
 };
 
 struct Effect {
