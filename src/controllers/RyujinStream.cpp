@@ -295,7 +295,7 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     fill(c, W - 16 - 30, 31, 30, 3, kCyan);
 
     // Temperature: big white digits with a pink/cyan split (chromatic
-    // aberration) and a colour bar that heats up with the temperature.
+    // aberration). No underline (owner asked to remove it).
     const std::string temp = Num(host.cpuC, "%.0f");
     const int ts = 9, tw = Canvas::TextWidth(temp, ts), unitW = Canvas::TextWidth("*C", 3);
     const int tx = (W - tw - 6 - unitW) / 2, ty = 44;
@@ -306,11 +306,6 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     text(c, tx, ty, temp, ts, kWhite);
     c.GlowText(tx + tw + 6, ty, "*C", 3, kWhite, kPink);
     if (frame % 11 == 5) c.ShiftRows(ty + 18, 9, 7);  // occasional glitch slice
-    {
-        const float t = host.cpuC ? *host.cpuC : 0.0f;
-        const uint32_t heat = !host.cpuC ? kDimCyan : t < 60 ? kCyan : t < 80 ? 0xFFD400 : 0xFF2A55;
-        fill(c, tx, ty + 7 * ts + 6, tw + 6 + unitW, 3, heat);
-    }
 
     // Clock speed in neon cyan.
     const std::string ghz = host.cpuMHz ? Num(*host.cpuMHz / 1000.0f, "%.2f") : std::string("--");
