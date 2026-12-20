@@ -56,7 +56,7 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 
 ### Restore lighting at Windows login
 Double-click `tools/install_startup.bat`: it builds ClosedRGB, asks for the theme (pump fades
-white/purple/turquoise; motherboard, fan and GPU lights at 60% and RAM at 20% slowly circle
+white/purple/turquoise; motherboard, fan and GPU lights at 45% and RAM at 20% slowly circle
 purple/white/baby blue) or one colour for everything, saves it, and starts `ClosedRGB_Background.exe` (no
 window) now and at every login. Windows asks once for Administrator rights: the program is then
 installed to `%ProgramFiles%\ClosedRGB` and started by a `ClosedRGB` scheduled task with highest
