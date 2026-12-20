@@ -368,7 +368,7 @@ int RunRamTest() {
     return finish(ok && !g_stop ? 0 : 1);
 }
 
-// Ryujin II LCD test: shows the cooler's own readings in the screen's
+// Ryujin LCD test: shows the cooler's own readings in the screen's
 // hardware-monitor text mode for ~10 s. Sends only LCD text and sensor reads
 // (never pump/fan commands). 0: PASS, 3: cooler not found, 1: failed.
 int RunLcdTest() {
@@ -387,7 +387,7 @@ int RunLcdTest() {
     RyujinLCDController lcd;
     lcd.Detect();
     if (lcd.IsSimulated()) {
-        report << "Ryujin II (0B05:1988, usage page 0xFF72) not found.\n";
+        report << "No Ryujin II / III cooler found (0B05:1988, 1B51, 1AA2, 1ADA, 1ADE, 1BCB).\n";
         return finish(3);
     }
     HardwareOutput::SetEnabled(true);
@@ -404,7 +404,10 @@ int RunLcdTest() {
     }
     HardwareOutput::SetEnabled(false);
     const auto st = lcd.GetHwStatus();
+    report << "Model: " << st.model << "\n";
     report << "Firmware: " << (st.firmware.empty() ? "(no answer)" : st.firmware) << "\n";
+    report << "Raw replies: 82 [" << st.rawFirmware << "]  D0 [" << st.rawSupport << "]  99 ["
+           << st.rawCooler << "]\n";
     if (st.haveCooler) {
         report << "Liquid " << st.cooler.liquidC << " C, pump " << st.cooler.pumpRpm << " rpm, pump fan "
                << st.cooler.pumpFanRpm << " rpm\n";
@@ -566,7 +569,7 @@ int main(int argc, char** argv) {
                       << "  --ram-test light the RAM sticks red, green, blue, white, then a per-LED\n"
                       << "             pattern, then hand them back to their own effect (Administrator)\n"
                       << "             (with --live it also drives the Commander Core XT)\n"
-                      << "  --lcd-test show the Ryujin II's liquid temp and pump/fan speeds on its LCD\n"
+                      << "  --lcd-test show the Ryujin's liquid temp and pump/fan speeds on its LCD\n"
                       << "             (built-in text mode) for ~12 s; never touches pump or fan speed\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();

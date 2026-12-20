@@ -10,7 +10,7 @@ RyujinLCDController::RyujinLCDController() {
         Metric::RamUsage, Metric::Fps
     };
     style_.fontScale = 1.0f;
-    LOG_INFO("Ryujin II LCD controller created");
+    LOG_INFO("Ryujin LCD controller created");
 }
 
 void RyujinLCDController::SetColor(uint8_t, uint8_t, uint8_t) {
@@ -55,8 +55,10 @@ void RyujinLCDController::UpdateScreen() {
 // Hardware: Ryujin II built-in hardware-monitor text mode
 // ---------------------------------------------------------------------------
 
-RyujinLCDController::RyujinLCDController(TransportFactory factory) : RyujinLCDController() {
+RyujinLCDController::RyujinLCDController(TransportFactory factory, RyujinII::Gen gen) : RyujinLCDController() {
     factory_ = std::move(factory);
+    gen_ = gen;
+    modelName_ = gen == RyujinII::Gen::III ? "test Ryujin III" : "test Ryujin II";
 }
 
 RyujinLCDController::~RyujinLCDController() {
@@ -74,18 +76,22 @@ bool RyujinLCDController::Detect() {
     if (factory_) {
         simulated_ = false;  // test mode
     } else {
-        const std::string path =
-            FindHidPath(RyujinII::kVid, RyujinII::kPid, -1, RyujinII::kUsagePage, RyujinII::kUsage);
-        if (path.empty()) {
-            simulated_ = true;
-            LOG_INFO("Ryujin II not found (0B05:1988): LCD preview only");
-        } else {
+        for (const auto& m : RyujinII::Models()) {
+            const std::string path = FindHidPath(RyujinII::kVid, m.pid, RyujinII::kInterface, 0, 0);
+            if (path.empty()) continue;
             factory_ = [path] { return OpenHidTransport(path); };
+            gen_ = m.gen;
+            modelName_ = m.name;
             simulated_ = false;
-            LOG_INFO("Ryujin II found (0B05:1988). LCD text is sent only when hardware output is on; "
-                     "pump and fans are never touched.");
+            LOG_INFO(m.name << " found (0B05:" << std::hex << m.pid << std::dec
+                            << "). LCD text is sent only when hardware output is on; pump and fans are "
+                               "never touched.");
+            break;
         }
+        if (simulated_) LOG_INFO("No Ryujin cooler found: LCD preview only");
     }
+    hw_.model = modelName_;
+    published_.model = modelName_;
     // Always registered: the preview works without the cooler.
     if (!simulated_) thread_ = std::thread(&RyujinLCDController::ThreadMain, this);
     return true;
@@ -118,13 +124,18 @@ bool RyujinLCDController::OpenLocked() {
     std::vector<uint8_t> reply;
     if (RequestLocked(RyujinII::kGetFirmware, reply)) {
         hw_.firmware = RyujinII::ParseFirmware(reply);
-        LOG_INFO("Ryujin II firmware " << hw_.firmware);
+        hw_.rawFirmware = RyujinII::Hex(reply);
+        LOG_INFO("Ryujin firmware " << hw_.firmware);
+    }
+    if (gen_ == RyujinII::Gen::III && RequestLocked(RyujinII::kCheckSupport, reply)) {
+        hw_.rawSupport = RyujinII::Hex(reply);
+        LOG_INFO("Ryujin support reply: " << hw_.rawSupport);
     }
     return transport_ != nullptr;
 }
 
 void RyujinLCDController::CloseLocked(const std::string& error) {
-    if (!error.empty() && error != hw_.lastError) LOG_WARN("Ryujin II: " << error);
+    if (!error.empty() && error != hw_.lastError) LOG_WARN("Ryujin: " << error);
     transport_.reset();
     textModeSet_ = false;
     hw_.live = false;
@@ -134,7 +145,7 @@ void RyujinLCDController::CloseLocked(const std::string& error) {
 
 bool RyujinLCDController::SendLocked(const std::vector<uint8_t>& frame) {
     if (!RyujinII::AllowedFrame(frame)) {
-        LOG_ERROR("Ryujin II: refused to send command 0x" << std::hex << int(frame.size() > 1 ? frame[1] : 0));
+        LOG_ERROR("Ryujin: refused to send command 0x" << std::hex << int(frame.size() > 1 ? frame[1] : 0));
         return false;
     }
     return transport_ && transport_->Write(frame);
@@ -181,23 +192,37 @@ void RyujinLCDController::Tick() {
         CloseLocked("read failed");
         return;
     }
+    if (!reply.empty()) hw_.rawCooler = RyujinII::Hex(reply);
     RyujinII::Cooler cooler;
-    if (RyujinII::ParseCooler(reply, cooler)) {
+    const bool parsed = gen_ == RyujinII::Gen::III ? RyujinII::ParseCoolerIII(reply, cooler)
+                                                   : RyujinII::ParseCooler(reply, cooler);
+    if (parsed) {
         hw_.cooler = cooler;
         hw_.haveCooler = true;
     }
-    const auto lines = BuildLines(hw_.cooler, hw_.haveCooler);
+    auto lines = BuildLines(hw_.cooler, hw_.haveCooler);
+    if (lines.size() > static_cast<size_t>(RyujinII::MaxLines(gen_))) lines.resize(RyujinII::MaxLines(gen_));
+    const int n = static_cast<int>(lines.size());
 
-    // Armoury Crate's order: lines, layout, then hardware-monitor mode. After
-    // that only the lines are refreshed.
     bool ok = true;
-    for (size_t i = 0; i < lines.size() && ok; ++i)
-        ok = SendLocked(RyujinII::BuildLine(static_cast<int>(i), lines[i]));
-    if (ok && !textModeSet_) {
-        ok = SendLocked(RyujinII::BuildLayout(static_cast<int>(lines.size()), RyujinII::Group::Temperature)) &&
-             SendLocked(RyujinII::BuildMonitorMode());
-        if (ok) LOG_INFO("Ryujin II LCD: hardware-monitor text mode set (" << lines.size() << " lines)");
+    if (gen_ == RyujinII::Gen::III) {
+        // Ryujin III: begin, lines, commit, mode (zaclanzon/ryujin-iii-lcd-linux).
+        // Later updates: lines only (begin/commit redraw and flicker).
+        if (!textModeSet_) ok = SendLocked(RyujinII::BuildLayoutBeginIII());
+        for (int i = 0; i < n && ok; ++i) ok = SendLocked(RyujinII::BuildLineIII(i, lines[i]));
+        if (ok && !textModeSet_) {
+            ok = SendLocked(RyujinII::BuildLayoutCommitIII(n)) && SendLocked(RyujinII::BuildMonitorMode());
+        }
+    } else {
+        // Ryujin II, Armoury Crate's order: lines, layout, then hardware-monitor
+        // mode. After that only the lines are refreshed.
+        for (int i = 0; i < n && ok; ++i) ok = SendLocked(RyujinII::BuildLine(i, lines[i]));
+        if (ok && !textModeSet_) {
+            ok = SendLocked(RyujinII::BuildLayout(n, RyujinII::Group::Temperature)) &&
+                 SendLocked(RyujinII::BuildMonitorMode());
+        }
     }
+    if (ok && !textModeSet_) LOG_INFO("Ryujin LCD: hardware-monitor text mode set (" << n << " lines)");
     if (!ok) {
         CloseLocked("write failed");
         return;

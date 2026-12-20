@@ -184,3 +184,66 @@ TEST(RyujinLCD, LinesShowNAWithoutReadings) {
     ASSERT_EQ(lines.size(), 3u);
     EXPECT_EQ(lines[0].value, std::string("N/A") + R::kUnitCelsius);
 }
+
+TEST(RyujinIIIProtocol, FramesMatchRyujinIIILcdLinux) {
+    const auto begin = R::BuildLayoutBeginIII();
+    const std::vector<uint8_t> b = {0xEC, 0x52, 0x82, 0x00, 0x02, 0x02, 0x00, 0x00, 0x00,
+                                    0x00, 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF};
+    EXPECT_TRUE(std::equal(b.begin(), b.end(), begin.begin()));
+    EXPECT_EQ(begin[21], 0);
+    EXPECT_TRUE(R::AllowedFrame(begin));
+
+    const auto commit = R::BuildLayoutCommitIII(3);
+    const std::vector<uint8_t> c = {0xEC, 0x52, 0x02, 0x02, 0x02, 0x02, 0x00, 0x00, 0x00};
+    EXPECT_TRUE(std::equal(c.begin(), c.end(), commit.begin()));
+    for (size_t i = 9; i < 26; ++i) EXPECT_EQ(commit[i], 0xFF) << i;
+    EXPECT_EQ(commit[26], 0);
+    EXPECT_TRUE(R::AllowedFrame(commit));
+
+    const auto line = R::BuildLineIII(2, {"Coolant temperature!", R::FormatTemp(40.9f)});
+    EXPECT_EQ(line[2], 2);
+    EXPECT_EQ(std::string(line.begin() + 3, line.begin() + 21), "Coolant temperatur");  // 18 chars
+    const std::vector<uint8_t> v = {0x34, 0x30, 0x2E, 0x39, 0xE2, 0x84, 0x83};
+    EXPECT_TRUE(std::equal(v.begin(), v.end(), line.begin() + 21));
+    EXPECT_TRUE(R::AllowedFrame(line));
+    EXPECT_TRUE(R::AllowedFrame(R::BuildRead(R::kCheckSupport)));
+}
+
+TEST(RyujinIIIProtocol, ParsesCoolerAtRyujinIIIOffsets) {
+    auto r = Reply(R::kGetCooler);
+    r[5] = 30; r[6] = 2; r[7] = 0x80; r[8] = 0x07; r[10] = 0xC4; r[11] = 0x09;
+    R::Cooler c;
+    ASSERT_TRUE(R::ParseCoolerIII(r, c));
+    EXPECT_FLOAT_EQ(c.liquidC, 30.2f);
+    EXPECT_EQ(c.pumpRpm, 1920);
+    EXPECT_EQ(c.pumpFanRpm, 2500);
+}
+
+TEST(RyujinLCD, RyujinIIISendsBeginLinesCommitModeThenLinesOnly) {
+    LiveOutput on(true);
+    auto st = std::make_shared<FakeRyujinState>();
+    RyujinLCDController lcd(
+        [st]() -> std::unique_ptr<HidTransport> {
+            ++st->opens;
+            return std::make_unique<FakeRyujin>(st);
+        },
+        R::Gen::III);
+    lcd.Tick();
+    EXPECT_TRUE(lcd.GetHwStatus().live) << lcd.GetHwStatus().lastError;
+    std::vector<std::pair<uint8_t, uint8_t>> cmds;
+    for (const auto& f : st->sent) {
+        EXPECT_TRUE(R::AllowedFrame(f));
+        cmds.push_back({f[1], f[2]});
+    }
+    const std::vector<std::pair<uint8_t, uint8_t>> expected = {
+        {0x82, 0}, {0xD0, 0}, {0x99, 0}, {0x52, 0x82}, {0x53, 0}, {0x53, 1}, {0x53, 2}, {0x52, 0x02}, {0x51, 0x21}};
+    EXPECT_EQ(cmds, expected);
+    EXPECT_FALSE(lcd.GetHwStatus().rawFirmware.empty());
+
+    st->sent.clear();
+    std::this_thread::sleep_for(RyujinLCDController::kUpdate + std::chrono::milliseconds(50));
+    lcd.Tick();
+    std::vector<uint8_t> next;
+    for (const auto& f : st->sent) next.push_back(f[1]);
+    EXPECT_EQ(next, (std::vector<uint8_t>{0x99, 0x53, 0x53, 0x53}));
+}
