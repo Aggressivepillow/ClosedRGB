@@ -4,6 +4,8 @@
 #include <cstdint>
 #include "Effect.h"
 
+#include <vector>
+
 // Base interface for all RGB devices.
 // New hardware is added by inheriting from this class and registering the
 // controller in DeviceManager::DetectDevices().
@@ -28,6 +30,14 @@ public:
 
     // Set a solid color (0-255)
     virtual void SetColor(uint8_t r, uint8_t g, uint8_t b) = 0;
+
+    // Static per-LED pattern: LED i shows colors[i % colors.size()]. Devices
+    // without addressable LEDs show the first colour.
+    virtual void SetPattern(const std::vector<Color>& colors) {
+        if (!colors.empty()) SetColor(colors[0].r, colors[0].g, colors[0].b);
+    }
+    // True if SetPattern drives LEDs individually (addressable strips).
+    virtual bool SupportsPattern() const { return false; }
 
     // Set a mode if the device supports it (e.g. "Static", "Breathing", "Direct")
     virtual void SetMode(const std::string& mode) = 0;

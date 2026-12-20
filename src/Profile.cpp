@@ -12,8 +12,11 @@
 // Profile file format
 // -------------------
 //   # ClosedRGB Profile: <name>
-//   # format: 2
-//   <device>,r,g,b,<effect name>,speed,brightness,hue,saturation,reverse,er,eg,eb
+//   # format: 3
+//   <device>,r,g,b,<effect name>,speed,brightness,hue,saturation,reverse,er,eg,eb,<palette>
+//
+// <palette> is the Color Fade colour list as RRGGBB entries joined by ';'
+// (empty for other effects). Format 2 files (no palette field) still load.
 //
 // Text fields are percent-escaped (see Config::Escape). Numbers always use '.'
 // as the decimal separator, whatever the system locale. Files without the
@@ -22,7 +25,8 @@
 
 namespace {
 
-constexpr int kFormatVersion = 2;
+constexpr int kFormatVersion = 3;
+constexpr size_t kV3Tail = 13;  // fields after the device name in format 3
 constexpr size_t kV2Tail = 12;  // fields after the device name in format 2
 constexpr size_t kV1Tail = 4;
 
@@ -64,6 +68,26 @@ void ApplyEffectName(Effect& e, const std::string& name) {
     }
 }
 
+std::string PaletteToText(const std::vector<Color>& palette) {
+    std::string s;
+    for (const auto& c : palette) {
+        if (!s.empty()) s += ";";
+        s += c.ToHex().substr(1);  // drop '#'
+    }
+    return s;
+}
+
+std::vector<Color> PaletteFromText(const std::string& text) {
+    std::vector<Color> out;
+    std::string item;
+    std::istringstream ss(text);
+    while (std::getline(ss, item, ';')) {
+        Color c;
+        if (!item.empty() && Color::TryParseHex(item, c)) out.push_back(c);
+    }
+    return out;
+}
+
 } // namespace
 
 bool ProfileManager::Save(const std::string& path, const Profile& profile) {
@@ -90,7 +114,8 @@ bool ProfileManager::Save(const std::string& path, const Profile& profile) {
              << (e.reverse ? 1 : 0) << ","
              << static_cast<int>(e.color.r) << ","
              << static_cast<int>(e.color.g) << ","
-             << static_cast<int>(e.color.b) << "\n";
+             << static_cast<int>(e.color.b) << ","
+             << PaletteToText(e.palette) << "\n";
     }
     file.flush();
     if (!file) {
@@ -128,7 +153,7 @@ bool ProfileManager::Load(const std::string& path, Profile& profile) {
             continue;
         }
 
-        const size_t tail = (format >= 2) ? kV2Tail : kV1Tail;
+        const size_t tail = (format >= 3) ? kV3Tail : (format >= 2) ? kV2Tail : kV1Tail;
         std::vector<std::string> f = Config::Split(line);
         if (f.size() < tail + 1) {
             LOG_WARN(path << ":" << lineNo << ": skipped malformed line");
@@ -165,6 +190,7 @@ bool ProfileManager::Load(const std::string& path, Profile& profile) {
             s.effect.saturation = Clamp(saturation, 0.0f, 1.0f);
             s.effect.reverse = (reverse != 0);
             s.effect.color = effectColor;
+            if (format >= 3) s.effect.palette = PaletteFromText(f[base + 12]);
         } else {
             // Original format had no effect settings; a static effect should
             // at least show the saved color.

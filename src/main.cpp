@@ -1,7 +1,9 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cctype>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <thread>
@@ -179,6 +181,92 @@ void CmdProfile(DeviceManager& manager, const std::vector<std::string>& t) {
 
 std::atomic<bool> g_stop{false};
 
+const char* kStartupProfile = "Startup";
+
+// One --color / --fade request from the command line, for every device whose
+// name contains `filter` (case-insensitive; empty = all devices).
+struct LightingRequest {
+    std::string filter;
+    Effect effect;
+};
+
+std::string Lower(std::string s) {
+    for (auto& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+// "#FFFFFF,#8000FF,#40E0D0[:seconds]" -> an effect of `type` (Color Fade,
+// Pattern or Spin) with that palette. Seconds (1-600) set the loop time and
+// are only allowed for animated types. False if the text is invalid.
+bool ParsePaletteEffect(const std::string& text, EffectType type, float brightness, Effect& out) {
+    std::string colors = text;
+    float seconds = Effect::kFadeLoopSeconds;
+    const size_t colon = text.rfind(':');
+    if (colon != std::string::npos) {
+        if (type == EffectType::Pattern) return false;
+        colors = text.substr(0, colon);
+        try {
+            size_t used = 0;
+            const std::string num = text.substr(colon + 1);
+            seconds = std::stof(num, &used);
+            if (used != num.size()) return false;
+        } catch (...) {
+            return false;
+        }
+        if (!(seconds >= 1.0f && seconds <= 600.0f)) return false;
+    }
+    std::vector<Color> palette;
+    std::stringstream ss(colors);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        Color c;
+        if (!Color::TryParseHex(item, c)) return false;
+        palette.push_back(c);
+    }
+    if (palette.size() < 2 || palette.size() > 16) return false;
+    out = EffectManager::Create(type, palette[0], Effect::kFadeLoopSeconds / seconds, brightness);
+    out.name = EffectManager::NameOf(type);
+    out.palette = palette;
+    return true;
+}
+
+// Apply the requests in order. Returns how many devices were changed.
+int ApplyRequests(DeviceManager& manager, const std::vector<LightingRequest>& requests) {
+    int changed = 0;
+    const auto& devices = manager.GetDevices();
+    for (const auto& req : requests) {
+        int matched = 0;
+        for (size_t i = 0; i < devices.size(); ++i) {
+            if (!req.filter.empty() && Lower(devices[i]->GetName()).find(Lower(req.filter)) == std::string::npos)
+                continue;
+            const int idx = static_cast<int>(i);
+            const Color& c = req.effect.palette.empty() ? req.effect.color : req.effect.palette[0];
+            manager.SetColor(idx, c.r, c.g, c.b);  // default colour (also resets the effect)
+            manager.SetEffect(idx, req.effect);  // keeps brightness / fade
+            ++matched;
+        }
+        if (matched == 0) LOG_WARN("No device matches '" << req.filter << "'");
+        changed += matched;
+    }
+    return changed;
+}
+
+// Saved startup lighting: the Startup profile (colours and effects) if there
+// is one, otherwise the saved default colours. False if neither exists.
+bool LoadStartupLighting(DeviceManager& manager) {
+    const std::string profile = Config::ProfilePath(kStartupProfile, true);
+    std::ifstream probe(profile);
+    if (probe.good()) {
+        probe.close();
+        if (manager.LoadAndApplyProfile(profile)) return true;
+    }
+    if (manager.LoadDefaults()) {
+        manager.ApplyDefaults();
+        return true;
+    }
+    return false;
+}
+
 void OnStopSignal(int) { g_stop = true; }
 
 // Only one background instance at a time (Windows: named mutex). Returns
@@ -218,12 +306,11 @@ int RunBackground() {
 
     DeviceManager manager;
     manager.DetectDevices();
-    if (!manager.LoadDefaults()) {
+    if (!LoadStartupLighting(manager)) {
         LOG_WARN("No saved colours (run tools/install_startup.bat to choose one). Nothing to restore.");
         return 1;
     }
-    manager.ApplyDefaults();
-    LOG_INFO("Background mode: saved colours restored. Running until stopped.");
+    LOG_INFO("Background mode: saved lighting restored. Running until stopped.");
     while (!g_stop) {
         manager.UpdateEffects();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -243,20 +330,54 @@ int main(int argc, char** argv) {
     bool background = false;
 #endif
     bool saveAndExit = false;
-    bool haveColor = false;
-    Color startColor;
+    std::vector<LightingRequest> requests;
+    std::string deviceFilter;
+    float brightness = 1.0f;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--background") {
             background = true;
         } else if (arg == "--save") {
             saveAndExit = true;
+        } else if (arg == "--device") {
+            if (i + 1 >= argc) {
+                std::cerr << "--device needs part of a device name, e.g. commander\n";
+                return 2;
+            }
+            deviceFilter = argv[++i];
+            if (Lower(deviceFilter) == "all") deviceFilter.clear();
+        } else if (arg == "--brightness") {
+            int pct = 0;
+            if (i + 1 >= argc || !Config::ParseInt(argv[i + 1], 1, 100, pct)) {
+                std::cerr << "--brightness needs a percentage from 1 to 100\n";
+                return 2;
+            }
+            brightness = pct / 100.0f;
+            ++i;
         } else if (arg == "--color") {
-            if (i + 1 >= argc || !Color::TryParseHex(argv[i + 1], startColor)) {
+            Color c;
+            if (i + 1 >= argc || !Color::TryParseHex(argv[i + 1], c)) {
                 std::cerr << "--color needs a hex colour such as #FFFFFF or #F0F\n";
                 return 2;
             }
-            haveColor = true;
+            Effect e = Effect::StaticColor(c);
+            e.brightness = brightness;
+            requests.push_back({deviceFilter, e});
+            ++i;
+        } else if (arg == "--fade" || arg == "--pattern" || arg == "--spin") {
+            const EffectType type = arg == "--fade" ? EffectType::ColorFade
+                                  : arg == "--pattern" ? EffectType::Pattern
+                                                       : EffectType::Spin;
+            Effect e;
+            if (i + 1 >= argc || !ParsePaletteEffect(argv[i + 1], type, brightness, e)) {
+                if (type == EffectType::Pattern)
+                    std::cerr << "--pattern needs 2-16 hex colours, e.g. #8000FF,#FFFFFF,#40E0D0\n";
+                else
+                    std::cerr << arg << " needs 2-16 hex colours and optional seconds (1-600), e.g. "
+                                 "#FFFFFF,#8000FF,#40E0D0:15\n";
+                return 2;
+            }
+            requests.push_back({deviceFilter, e});
             ++i;
         } else if (arg == "--verbose" || arg == "-v") {
             LogBuffer::SetMinLevel(LogLevel::Debug);
@@ -265,10 +386,18 @@ int main(int argc, char** argv) {
         } else if (arg == "--selftest") {
             selfTest = true;
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--color #RRGGBB [--save]]\n"
-                      << "                     [--background]\n"
-                      << "  --color    set every device to this colour at start\n"
-                      << "  --save     with --color: save it as the default colour and exit\n"
+            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--background]\n"
+                      << "                     [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B[,...][:sec]\n"
+                      << "                      | --pattern #A,#B[,...] | --spin #A,#B[,...][:sec]]... [--save]\n"
+                      << "  --device   apply the following lighting options only to devices whose name\n"
+                      << "             contains this text (e.g. commander, x870e); 'all' = every device\n"
+                      << "  --brightness  percent (1-100) for the following --color/--fade/--pattern/--spin\n"
+                      << "  --color    static colour\n"
+                      << "  --fade     smooth loop through the colours (default 15 s per loop)\n"
+                      << "  --pattern  static: the colours repeated LED by LED (motherboard headers)\n"
+                      << "  --spin     the colours circle slowly round the LEDs (default 15 s per loop);\n"
+                      << "             single-colour devices fade through them instead\n"
+                      << "  --save     save the result as the startup lighting and exit\n"
                       << "  --background  restore the saved colours with hardware output on and\n"
                       << "             keep running without a prompt (used at Windows login)\n"
                       << "  --live     send lighting to supported hardware (default: dry run)\n"
@@ -283,8 +412,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (saveAndExit && !haveColor) {
-        std::cerr << "--save needs --color\n";
+    if (saveAndExit && requests.empty()) {
+        std::cerr << "--save needs --color, --fade, --pattern or --spin\n";
         return 2;
     }
 
@@ -302,16 +431,22 @@ int main(int argc, char** argv) {
     Platform::Initialize();
 
     if (saveAndExit) {
-        // Save the default colour for every device without touching hardware.
+        // Update the saved startup lighting without touching hardware: start
+        // from what is saved, apply the requests, save colours and effects.
         HardwareOutput::SetEnabled(false);
         DeviceManager manager;
         manager.DetectDevices();
-        manager.SetAllColor(startColor.r, startColor.g, startColor.b);
-        if (!manager.SaveDefaults()) {
-            std::cerr << "Could not save the default colour\n";
+        LoadStartupLighting(manager);
+        if (ApplyRequests(manager, requests) == 0) {
+            std::cerr << "No device matched; nothing saved\n";
             return 1;
         }
-        LOG_INFO("Saved " << startColor.ToHex() << " as the default colour for all devices.");
+        const std::string profile = Config::ProfilePath(kStartupProfile, false);
+        if (!manager.SaveDefaults() || profile.empty() || !manager.SaveProfile(profile, kStartupProfile)) {
+            std::cerr << "Could not save the startup lighting\n";
+            return 1;
+        }
+        LOG_INFO("Saved startup lighting.");
         return 0;
     }
 
@@ -335,7 +470,7 @@ int main(int argc, char** argv) {
     if (manager.LoadDefaults()) {
         manager.ApplyDefaults();
     }
-    if (haveColor) manager.SetAllColor(startColor.r, startColor.g, startColor.b);
+    ApplyRequests(manager, requests);
 
     manager.ListDevices();
     PrintHelp();

@@ -139,6 +139,29 @@ TEST(ProfileFormatTest, FullEffectRoundTrip) {
     std::remove(path.c_str());
 }
 
+TEST(ProfileFormatTest, PaletteRoundTrip) {
+    Profile original;
+    original.name = "Theme";
+    Effect spin = EffectManager::Create(EffectType::Spin, Color(128, 0, 255), 1.0f, 0.6f);
+    spin.palette = {Color(128, 0, 255), Color(255, 255, 255), Color(64, 224, 208)};
+    Effect fade = EffectManager::Create(EffectType::ColorFade, Color(255, 255, 255));
+    fade.palette = {Color(255, 255, 255), Color(128, 0, 255)};
+    original.devices.push_back({"X870E AORUS PRO X3D ICE", Color(128, 0, 255), spin});
+    original.devices.push_back({"Commander Core XT", Color(255, 255, 255), fade});
+
+    const std::string path = "test_palette.profile";
+    ASSERT_TRUE(ProfileManager::Save(path, original));
+    Profile loaded;
+    ASSERT_TRUE(ProfileManager::Load(path, loaded));
+    ASSERT_EQ(loaded.devices.size(), 2u);
+    EXPECT_EQ(loaded.devices[0].effect.type, EffectType::Spin);
+    EXPECT_EQ(loaded.devices[0].effect.palette, spin.palette);
+    EXPECT_FLOAT_EQ(loaded.devices[0].effect.brightness, 0.6f);
+    EXPECT_EQ(loaded.devices[1].effect.type, EffectType::ColorFade);
+    EXPECT_EQ(loaded.devices[1].effect.palette, fade.palette);
+    std::remove(path.c_str());
+}
+
 TEST(ProfileFormatTest, LoadsOriginalFormat) {
     const std::string path = "test_v1.profile";
     {

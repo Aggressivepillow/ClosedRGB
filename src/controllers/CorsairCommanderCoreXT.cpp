@@ -12,7 +12,7 @@ constexpr auto kMinSendInterval = 33ms;   // ~30 updates per second at most
 constexpr auto kKeepaliveInterval = 3s;   // device leaves software mode if idle
 constexpr auto kPollInterval = 5s;        // fan speed / temperature check
 constexpr auto kReopenDelay = 5s;         // after a failed open
-constexpr auto kTickInterval = 250ms;
+constexpr auto kTickInterval = 100ms;  // smooth enough for slow fades
 }
 
 CorsairCommanderCoreXT::CorsairCommanderCoreXT() = default;

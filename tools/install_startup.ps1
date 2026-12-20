@@ -4,7 +4,8 @@
 #
 # What it does:
 #   1. Gets/updates the code in %USERPROFILE%\ClosedRGB and builds it.
-#   2. Asks for one colour and saves it as the default for every device.
+#   2. Asks for the theme (pump fade, motherboard/fan/GPU slow circle) or one
+#      colour for everything, and saves it as the startup lighting.
 #   3. Copies ClosedRGB_Background.exe (no window) to
 #      %LOCALAPPDATA%\Programs\ClosedRGB and adds a shortcut to it in your
 #      Startup folder, then starts it now.
@@ -66,13 +67,27 @@ if (-not (Test-Path $cli) -or -not (Test-Path $bg)) { Write-Host "Built files no
 
 Stop-Background
 
-# Pick and save the colour.
-while ($true) {
-    $color = Read-Host "Colour for all lights as hex, e.g. #FFFFFF white, #FF0000 red, #8000FF purple (Enter = #FFFFFF)"
-    if ([string]::IsNullOrWhiteSpace($color)) { $color = "#FFFFFF" }
-    & $cli --color $color --save
-    if ($LASTEXITCODE -eq 0) { break }
-    Write-Host "That is not a hex colour. Try again." -ForegroundColor Red
+# Pick and save the lighting.
+Write-Host ""
+Write-Host "Lighting:" -ForegroundColor Yellow
+Write-Host "  1) Theme: pump fades white -> purple -> turquoise (15 s loop);"
+Write-Host "     motherboard, fan and GPU lights slowly circle purple, white, turquoise at 60%"
+Write-Host "  2) One colour for everything"
+$choice = Read-Host "Pick 1 or 2 (Enter = 1)"
+if ($choice -eq "2") {
+    while ($true) {
+        $color = Read-Host "Colour as hex, e.g. #FFFFFF white, #FF0000 red, #8000FF purple (Enter = #FFFFFF)"
+        if ([string]::IsNullOrWhiteSpace($color)) { $color = "#FFFFFF" }
+        & $cli --device all --color $color --save
+        if ($LASTEXITCODE -eq 0) { break }
+        Write-Host "That is not a hex colour. Try again." -ForegroundColor Red
+    }
+} else {
+    & $cli --device all --color "#8000FF" `
+           --device commander --fade "#FFFFFF,#8000FF,#40E0D0:15" `
+           --device x870e --brightness 60 --spin "#8000FF,#FFFFFF,#40E0D0:15" `
+           --save
+    if ($LASTEXITCODE -ne 0) { Write-Host "Could not save the lighting." -ForegroundColor Red; exit 1 }
 }
 
 # Install a copy (so rebuilding never hits a running exe) and the shortcut.
@@ -93,4 +108,4 @@ if (Get-Process -Name "ClosedRGB_Background" -ErrorAction SilentlyContinue) {
     Write-Host "`nClosedRGB did not stay running. Log:" -ForegroundColor Red
 }
 Write-Host "Log: $env:APPDATA\ClosedRGB\background.log"
-Write-Host "To change the colour, run install_startup.bat again. To undo, run remove_startup.bat."
+Write-Host "To change the lighting, run install_startup.bat again. To undo, run remove_startup.bat."

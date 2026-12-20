@@ -294,6 +294,45 @@ TEST(GigabyteIT5711Device, ThrottledColorIsFlushedLater) {
     }
 }
 
+TEST(Fusion2Protocol, DirectPatternRepeatsAlongTheStrip) {
+    const std::vector<Color> pat = {Color(1, 2, 3), Color(4, 5, 6), Color(7, 8, 9)};
+    const auto packets = F2::BuildDirectPattern(0x58, pat, 120, F2::ByteOrder{});
+    ASSERT_EQ(packets.size(), 7u);
+    // LEDs 0..3 of the first packet: pattern[0], [1], [2], [0]
+    const auto& p = packets[0];
+    EXPECT_EQ(p[5], 1); EXPECT_EQ(p[8], 4); EXPECT_EQ(p[11], 7); EXPECT_EQ(p[14], 1);
+    // Second packet starts at LED 19: 19 % 3 = 1 -> pattern[1]
+    EXPECT_EQ(packets[1][5], 4);
+}
+
+TEST(GigabyteIT5711Device, AnimationStreamsDirectDataAndThrottlesEffectPackets) {
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetPattern({Color(1, 0, 0), Color(0, 1, 0)});
+        dev.Tick();
+        const size_t first = st->sent.size();
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        dev.SetPattern({Color(2, 0, 0), Color(0, 2, 0)});  // next animation frame
+        dev.Tick();
+        HardwareOutput::SetEnabled(false);
+        // Frame 2 has only direct packets (7*3 + 2*2), no effects or apply.
+        EXPECT_GE(dev.GetStatus().colorsSent, 2);
+        size_t effects = 0;
+        for (size_t i = first; i < st->sent.size(); ++i) {
+            const uint8_t h = st->sent[i][1];
+            if (h == F2::kCmdApply || (h >= 0x20 && h < 0x30) || (h >= 0x90 && h < 0x98)) ++effects;
+        }
+        // The background thread may also have ticked; any extra sends are
+        // direct frames too, so no effect packets within the 1 s window.
+        EXPECT_EQ(effects, 0u);
+        EXPECT_GE(st->sent.size() - first, 25u);
+    }
+    for (const auto& p : st->sent) EXPECT_TRUE(AllowedHeader(p[1])) << "header " << int(p[1]);
+}
+
 TEST(GigabyteIT5711Device, NoInfoReplyMeansNoColorWrites) {
     auto st = std::make_shared<FakeIt5711State>();
     st->answerInfo = false;
