@@ -1,12 +1,59 @@
 #include "Presets.h"
 #include "Logger.h"
+#include "Config.h"
+#include "Platform.h"
+#include <system_error>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
 
 namespace fs = std::filesystem;
 
+namespace {
+fs::path PresetDir(const char* kind) {
+    return fs::path(Platform::GetConfigDir()) / "presets" / kind;
+}
+
+std::string PresetPath(const char* kind, const std::string& name, const char* ext) {
+    if (!Config::IsSafeName(name)) {
+        LOG_WARN("Invalid preset name '" << name << "'");
+        return "";
+    }
+    return (PresetDir(kind) / (name + ext)).string();
+}
+
+// Create the folder that will hold `path` so saving a first preset works.
+bool EnsureParentDir(const std::string& path) {
+    if (path.empty()) return false;
+    std::error_code ec;
+    fs::path parent = fs::path(path).parent_path();
+    if (parent.empty()) return true;
+    fs::create_directories(parent, ec);
+    return fs::is_directory(parent, ec);
+}
+
+std::vector<std::string> ListStems(const fs::path& dir, const char* ext) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    fs::directory_iterator it(dir, ec);
+    if (ec) return names;
+    for (const auto& entry : it) {
+        if (entry.path().extension() == ext) names.push_back(entry.path().stem().string());
+    }
+    return names;
+}
+}
+
+std::string PresetManager::EffectPresetPath(const std::string& name) {
+    return PresetPath("effects", name, ".epreset");
+}
+
+std::string PresetManager::ScreenPresetPath(const std::string& name) {
+    return PresetPath("screens", name, ".spreset");
+}
+
 bool PresetManager::SaveEffectPreset(const std::string& path, const EffectPreset& preset) {
+    if (!EnsureParentDir(path)) return false;
     std::ofstream file(path);
     if (!file) return false;
     file << preset.name << "\n"
@@ -15,7 +62,10 @@ bool PresetManager::SaveEffectPreset(const std::string& path, const EffectPreset
          << preset.effect.hue << "\n"
          << preset.effect.saturation << "\n"
          << preset.effect.speed << "\n"
-         << (preset.effect.reverse ? 1 : 0) << "\n";
+         << (preset.effect.reverse ? 1 : 0) << "\n"
+         << static_cast<int>(preset.effect.color.r) << " "
+         << static_cast<int>(preset.effect.color.g) << " "
+         << static_cast<int>(preset.effect.color.b) << "\n";
     LOG_INFO("Saved effect preset: " << preset.name);
     return true;
 }
@@ -30,22 +80,33 @@ bool PresetManager::LoadEffectPreset(const std::string& path, EffectPreset& pres
     int rev = 0;
     file >> rev;
     preset.effect.reverse = (rev != 0);
+
+    // The effect type is not stored; derive it from the name.
+    EffectType type;
+    if (EffectManager::TypeFromName(preset.effect.name, type)) {
+        preset.effect.type = type;
+        preset.effect.name = EffectManager::NameOf(type);
+    } else {
+        LOG_WARN("Unknown effect '" << preset.effect.name << "' in preset, using Static");
+        preset.effect.type = EffectType::Static;
+        preset.effect.name = "Static";
+    }
+
+    // Effect color was added later; older presets keep the default color.
+    int r, g, b;
+    if (file >> r >> g >> b && r >= 0 && r <= 255 && g >= 0 && g <= 255 && b >= 0 && b <= 255) {
+        preset.effect.color = Color(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b));
+    }
     LOG_INFO("Loaded effect preset: " << preset.name);
     return true;
 }
 
 std::vector<std::string> PresetManager::ListEffectPresets() {
-    std::vector<std::string> names;
-    if (!fs::exists("presets/effects")) return names;
-    for (const auto& entry : fs::directory_iterator("presets/effects")) {
-        if (entry.path().extension() == ".epreset") {
-            names.push_back(entry.path().stem().string());
-        }
-    }
-    return names;
+    return ListStems(PresetDir("effects"), ".epreset");
 }
 
 bool PresetManager::SaveScreenPreset(const std::string& path, const ScreenPreset& preset) {
+    if (!EnsureParentDir(path)) return false;
     std::ofstream file(path);
     if (!file) return false;
     file << preset.name << "\n"
@@ -83,12 +144,5 @@ bool PresetManager::LoadScreenPreset(const std::string& path, ScreenPreset& pres
 }
 
 std::vector<std::string> PresetManager::ListScreenPresets() {
-    std::vector<std::string> names;
-    if (!fs::exists("presets/screens")) return names;
-    for (const auto& entry : fs::directory_iterator("presets/screens")) {
-        if (entry.path().extension() == ".spreset") {
-            names.push_back(entry.path().stem().string());
-        }
-    }
-    return names;
+    return ListStems(PresetDir("screens"), ".spreset");
 }

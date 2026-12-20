@@ -1,22 +1,28 @@
 #include <iostream>
-#include <string>
 #include <sstream>
-#include "DeviceManager.h"
+#include <string>
+#include <vector>
+
 #include "Color.h"
+#include "Config.h"
+#include "DeviceManager.h"
+#include "Effect.h"
 #include "Logger.h"
 #include "Platform.h"
 #include "controllers/RyujinLCDController.h"
-#include "Effect.h"
+
+namespace {
 
 void PrintHelp() {
     std::cout << "\nCommands:\n";
     std::cout << "  list                              - List detected devices\n";
-    std::cout << "  color <r> <g> <b>                 - Set all devices to RGB\n";
+    std::cout << "  color <r> <g> <b>                 - Set all devices to RGB (0-255)\n";
     std::cout << "  color <idx> <r> <g> <b>           - Set one device by index\n";
-    std::cout << "  hex <#RRGGBB>                     - Set all devices from hex\n";
-    std::cout << "  hex <idx> <#RRGGBB>               - Set one device from hex\n";
+    std::cout << "  hex <#RRGGBB|#RGB>                - Set all devices from hex\n";
+    std::cout << "  hex <idx> <#RRGGBB|#RGB>          - Set one device from hex\n";
     std::cout << "  effect <name>                     - Set effect on all devices\n";
     std::cout << "  effect <idx> <name>               - Set effect on one device\n";
+    std::cout << "  effects                           - List effect names\n";
     std::cout << "  profile save <name>               - Save current state as profile\n";
     std::cout << "  profile load <name>               - Load and apply a profile\n";
     std::cout << "  screen                            - Update Ryujin LCD with current stats\n";
@@ -24,12 +30,157 @@ void PrintHelp() {
     std::cout << "  load                              - Load and apply saved defaults\n";
     std::cout << "  detect                            - Rescan devices\n";
     std::cout << "  help                              - Show this help\n";
-    std::cout << "  quit / exit                       - Exit\n\n";
+    std::cout << "  quit / exit                       - Exit\n";
+    std::cout << "Settings folder: " << Platform::GetConfigDir() << "\n\n";
 }
 
-int main() {
-    Platform::Initialize();
+std::string EffectNames() {
+    std::string names;
+    for (const auto& e : EffectManager::GetBuiltInEffects()) {
+        if (!names.empty()) names += ", ";
+        names += e.name;
+    }
+    return names;
+}
 
+std::vector<std::string> Tokenize(const std::string& line) {
+    std::vector<std::string> tokens;
+    std::istringstream iss(line);
+    std::string t;
+    while (iss >> t) tokens.push_back(t);
+    return tokens;
+}
+
+std::string Join(const std::vector<std::string>& tokens, size_t from) {
+    std::string out;
+    for (size_t i = from; i < tokens.size(); ++i) {
+        if (!out.empty()) out += ' ';
+        out += tokens[i];
+    }
+    return out;
+}
+
+bool ParseIndex(const DeviceManager& manager, const std::string& text, int& idx) {
+    const int count = static_cast<int>(manager.GetDevices().size());
+    return count > 0 && Config::ParseInt(text, 0, count - 1, idx);
+}
+
+void CmdColor(DeviceManager& manager, const std::vector<std::string>& t) {
+    int v[4];
+    const size_t n = t.size() - 1;
+    if (n != 3 && n != 4) {
+        LOG_WARN("Usage: color <r> <g> <b>  or  color <idx> <r> <g> <b>");
+        return;
+    }
+    const size_t first = (n == 4) ? 2 : 1;
+    for (size_t i = 0; i < 3; ++i) {
+        if (!Config::ParseInt(t[first + i], 0, 255, v[i])) {
+            LOG_WARN("Color values must be whole numbers from 0 to 255");
+            return;
+        }
+    }
+    const uint8_t r = static_cast<uint8_t>(v[0]), g = static_cast<uint8_t>(v[1]),
+                  b = static_cast<uint8_t>(v[2]);
+    if (n == 4) {
+        int idx;
+        if (!ParseIndex(manager, t[1], idx)) {
+            LOG_WARN("Invalid device index. Type 'list' to see devices.");
+            return;
+        }
+        manager.SetColor(idx, r, g, b);
+        LOG_INFO("Color set on device " << idx);
+    } else {
+        manager.SetAllColor(r, g, b);
+        LOG_INFO("Color set on all devices");
+    }
+}
+
+void CmdHex(DeviceManager& manager, const std::vector<std::string>& t) {
+    if (t.size() != 2 && t.size() != 3) {
+        LOG_WARN("Usage: hex <#RRGGBB>  or  hex <idx> <#RRGGBB>");
+        return;
+    }
+    Color col;
+    if (!Color::TryParseHex(t.back(), col)) {
+        LOG_WARN("Invalid hex color '" << t.back() << "'. Use #RRGGBB or #RGB.");
+        return;
+    }
+    if (t.size() == 3) {
+        int idx;
+        if (!ParseIndex(manager, t[1], idx)) {
+            LOG_WARN("Invalid device index. Type 'list' to see devices.");
+            return;
+        }
+        manager.SetColor(idx, col.r, col.g, col.b);
+        LOG_INFO("Color set on device " << idx << " to " << col.ToHex());
+    } else {
+        manager.SetAllColor(col.r, col.g, col.b);
+        LOG_INFO("Color set on all devices to " << col.ToHex());
+    }
+}
+
+void CmdEffect(DeviceManager& manager, const std::vector<std::string>& t) {
+    if (t.size() < 2) {
+        LOG_WARN("Usage: effect <name>  or  effect <idx> <name>. Available: " << EffectNames());
+        return;
+    }
+    // "effect 2 Color Cycle" targets device 2; "effect Color Cycle" targets all.
+    int idx = -1;
+    size_t nameStart = 1;
+    if (t.size() >= 3 && Config::ParseInt(t[1], 0, 1 << 20, idx)) {
+        if (!ParseIndex(manager, t[1], idx)) {
+            LOG_WARN("Invalid device index. Type 'list' to see devices.");
+            return;
+        }
+        nameStart = 2;
+    } else {
+        idx = -1;
+    }
+
+    const std::string name = Join(t, nameStart);
+    Effect e;
+    if (!EffectManager::FindBuiltIn(name, e)) {
+        LOG_WARN("Unknown effect '" << name << "'. Available: " << EffectNames());
+        return;
+    }
+    if (idx >= 0) manager.SetEffect(idx, e);
+    else manager.SetAllEffect(e);
+}
+
+void CmdProfile(DeviceManager& manager, const std::vector<std::string>& t) {
+    const std::string sub = t.size() > 1 ? t[1] : "";
+    const std::string name = Join(t, 2);
+    if ((sub != "save" && sub != "load") || name.empty()) {
+        LOG_WARN("Usage: profile save <name>  or  profile load <name>");
+        return;
+    }
+    const std::string path = Config::ProfilePath(name, sub == "load");
+    if (path.empty()) return;  // ProfilePath already explained why
+    if (sub == "save") {
+        if (manager.SaveProfile(path, name)) Config::SetLastProfile(name);
+    } else {
+        if (manager.LoadAndApplyProfile(path)) Config::SetLastProfile(name);
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--verbose" || arg == "-v") {
+            LogBuffer::SetMinLevel(LogLevel::Debug);
+        } else if (arg == "--help" || arg == "-h") {
+            std::cout << "Usage: ClosedRGB_CLI [--verbose]\n";
+            PrintHelp();
+            return 0;
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            return 2;
+        }
+    }
+
+    Platform::Initialize();
     LOG_INFO("ClosedRGB starting...");
 
     DeviceManager manager;
@@ -44,132 +195,45 @@ int main() {
 
     std::string line;
     while (true) {
-        std::cout << "> ";
+        std::cout << "> " << std::flush;
         if (!std::getline(std::cin, line)) break;
 
-        std::istringstream iss(line);
-        std::string cmd;
-        iss >> cmd;
+        const std::vector<std::string> t = Tokenize(line);
+        if (t.empty()) continue;
+        const std::string& cmd = t[0];
 
-        if (cmd == "quit" || cmd == "exit") break;
-        else if (cmd == "help") PrintHelp();
-        else if (cmd == "list") manager.ListDevices();
-        else if (cmd == "detect") {
-            manager.DetectDevices();
-            manager.ListDevices();
-        }
-        else if (cmd == "save") {
-            if (manager.SaveDefaults()) {
-                LOG_INFO("Defaults saved");
+        try {
+            if (cmd == "quit" || cmd == "exit") break;
+            else if (cmd == "help") PrintHelp();
+            else if (cmd == "list") manager.ListDevices();
+            else if (cmd == "effects") std::cout << EffectNames() << "\n";
+            else if (cmd == "detect") {
+                manager.DetectDevices();
+                manager.ListDevices();
             }
-        }
-        else if (cmd == "load") {
-            if (manager.LoadDefaults()) {
-                manager.ApplyDefaults();
-                LOG_INFO("Defaults loaded and applied");
-            }
-        }
-        else if (cmd == "screen") {
-            const auto& devices = manager.GetDevices();
-            for (const auto& d : devices) {
-                if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
-                    lcd->UpdateScreen();
-                    LOG_INFO("Ryujin screen updated");
+            else if (cmd == "save") manager.SaveDefaults();
+            else if (cmd == "load") {
+                if (manager.LoadDefaults()) {
+                    manager.ApplyDefaults();
                 }
             }
-        }
-        else if (cmd == "effect") {
-            std::string arg1, arg2;
-            iss >> arg1;
-            if (iss >> arg2) {
-                // effect <idx> <name>
-                int idx = std::stoi(arg1);
-                auto effects = EffectManager::GetBuiltInEffects();
-                bool found = false;
-                for (const auto& e : effects) {
-                    if (e.name == arg2) {
-                        manager.SetEffect(idx, e);
-                        found = true;
-                        break;
+            else if (cmd == "screen") {
+                for (const auto& d : manager.GetDevices()) {
+                    if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
+                        lcd->UpdateScreen();
+                        LOG_INFO("Ryujin screen frame rendered (" << lcd->GetLastFrame().size()
+                                 << " bytes; not sent, LCD protocol not implemented)");
                     }
                 }
-                if (!found) LOG_WARN("Unknown effect");
-            } else {
-                // effect <name>
-                auto effects = EffectManager::GetBuiltInEffects();
-                bool found = false;
-                for (const auto& e : effects) {
-                    if (e.name == arg1) {
-                        manager.SetAllEffect(e);
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
-                    LOG_WARN("Unknown effect. Available: Static, Breathing, Color Cycle, Off");
-                }
             }
-        }
-        else if (cmd == "profile") {
-            std::string sub, name;
-            iss >> sub >> name;
-            if (sub == "save") {
-                manager.SaveProfile(name + ".profile", name);
-            } else if (sub == "load") {
-                manager.LoadAndApplyProfile(name + ".profile");
-            } else {
-                LOG_WARN("Usage: profile save <name>  or  profile load <name>");
-            }
-        }
-        else if (cmd == "color") {
-            int a, b, c, d;
-            if (iss >> a >> b >> c >> d) {
-                const auto& devices = manager.GetDevices();
-                if (a >= 0 && a < static_cast<int>(devices.size())) {
-                    devices[a]->SetColor(
-                        static_cast<uint8_t>(b),
-                        static_cast<uint8_t>(c),
-                        static_cast<uint8_t>(d));
-                    LOG_INFO("Color set on device " << a);
-                } else {
-                    LOG_WARN("Invalid device index");
-                }
-            } else {
-                iss.clear();
-                iss.str(line);
-                iss >> cmd >> a >> b >> c;
-                if (iss) {
-                    manager.SetAllColor(
-                        static_cast<uint8_t>(a),
-                        static_cast<uint8_t>(b),
-                        static_cast<uint8_t>(c));
-                    LOG_INFO("Color set on all devices");
-                } else {
-                    LOG_WARN("Usage: color <r> <g> <b>  or  color <idx> <r> <g> <b>");
-                }
-            }
-        }
-        else if (cmd == "hex") {
-            std::string arg1, arg2;
-            iss >> arg1;
-            if (iss >> arg2) {
-                int idx = std::stoi(arg1);
-                const auto& devices = manager.GetDevices();
-                if (idx >= 0 && idx < static_cast<int>(devices.size())) {
-                    Color col = Color::FromHex(arg2);
-                    devices[idx]->SetColor(col.r, col.g, col.b);
-                    LOG_INFO("Color set on device " << idx);
-                } else {
-                    LOG_WARN("Invalid device index");
-                }
-            } else {
-                Color col = Color::FromHex(arg1);
-                manager.SetAllColor(col.r, col.g, col.b);
-                LOG_INFO("Color set on all devices to " << col.ToHex());
-            }
-        }
-        else if (!cmd.empty()) {
-            LOG_WARN("Unknown command. Type 'help'.");
+            else if (cmd == "effect") CmdEffect(manager, t);
+            else if (cmd == "profile") CmdProfile(manager, t);
+            else if (cmd == "color") CmdColor(manager, t);
+            else if (cmd == "hex") CmdHex(manager, t);
+            else LOG_WARN("Unknown command. Type 'help'.");
+        } catch (const std::exception& ex) {
+            // Last-resort guard so one bad command never ends the session.
+            LOG_ERROR("Command failed: " << ex.what());
         }
     }
 

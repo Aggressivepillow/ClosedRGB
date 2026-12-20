@@ -20,5 +20,7 @@ class ProfileManager {
 public:
     static bool Save(const std::string& path, const Profile& profile);
     static bool Load(const std::string& path, Profile& profile);
-    static std::vector<std::string> ListProfiles(const std::string& directory = ".");
+    // Paths of *.profile files in `directory` (default: the settings folder).
+    // Returns an empty list if the folder does not exist.
+    static std::vector<std::string> ListProfiles(const std::string& directory = "");
 };

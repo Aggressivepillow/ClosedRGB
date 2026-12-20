@@ -26,6 +26,7 @@
 #include "Sync.h"
 #include "AudioReactive.h"
 #include "StatMapping.h"
+#include "Platform.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -45,6 +46,7 @@ static void UpdateScreenTexture(const std::vector<uint8_t>& rgb) {
 }
 
 int main(int, char**) {
+    Platform::Initialize();
     glfwSetErrorCallback(glfw_error_callback);
     if (!glfwInit()) return 1;
 
@@ -81,7 +83,7 @@ int main(int, char**) {
 
     std::string lastProfile = Config::GetLastProfile();
     if (!lastProfile.empty()) {
-        manager.LoadAndApplyProfile(lastProfile + ".profile");
+        manager.LoadAndApplyProfile(Config::ProfilePath(lastProfile, true));
     }
 
     float globalColor[3] = {0.72f, 0.55f, 0.85f};
@@ -279,12 +281,12 @@ int main(int, char**) {
             p.effect.saturation = globalSaturation;
             p.effect.speed = globalSpeed;
             p.effect.reverse = globalReverse;
-            PresetManager::SaveEffectPreset(std::string("presets/effects/") + effectPresetName + ".epreset", p);
+            PresetManager::SaveEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p);
         }
         ImGui::SameLine();
         if (ImGui::Button("Load Effect Preset")) {
             EffectPreset p;
-            if (PresetManager::LoadEffectPreset(std::string("presets/effects/") + effectPresetName + ".epreset", p)) {
+            if (PresetManager::LoadEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p)) {
                 manager.SetAllEffect(p.effect);
             }
         }
@@ -293,13 +295,15 @@ int main(int, char**) {
         ImGui::Text("Profile");
         ImGui::InputText("Name", profileName, sizeof(profileName));
         if (ImGui::Button("Save Profile")) {
-            manager.SaveProfile(std::string(profileName) + ".profile", profileName);
-            Config::SetLastProfile(profileName);
+            if (manager.SaveProfile(Config::ProfilePath(profileName, false), profileName)) {
+                Config::SetLastProfile(profileName);
+            }
         }
         ImGui::SameLine();
         if (ImGui::Button("Load Profile")) {
-            manager.LoadAndApplyProfile(std::string(profileName) + ".profile");
-            Config::SetLastProfile(profileName);
+            if (manager.LoadAndApplyProfile(Config::ProfilePath(profileName, true))) {
+                Config::SetLastProfile(profileName);
+            }
         }
         ImGui::Checkbox("Load last profile on startup", &loadLastOnStartup);
 
@@ -349,7 +353,7 @@ int main(int, char**) {
 
             static float deviceColor[3] = {0.72f, 0.55f, 0.85f};
             if (ImGui::ColorEdit3("##device", deviceColor)) {
-                devices[selected]->SetColor(
+                manager.SetColor(selected,
                     static_cast<uint8_t>(deviceColor[0] * 255),
                     static_cast<uint8_t>(deviceColor[1] * 255),
                     static_cast<uint8_t>(deviceColor[2] * 255));
@@ -525,12 +529,12 @@ int main(int, char**) {
             sp.style = screenStyle;
             sp.metrics = selectedMetrics;
             sp.customText = customText;
-            PresetManager::SaveScreenPreset(std::string("presets/screens/") + screenPresetName + ".spreset", sp);
+            PresetManager::SaveScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp);
         }
         ImGui::SameLine();
         if (ImGui::Button("Load Screen Preset")) {
             ScreenPreset sp;
-            if (PresetManager::LoadScreenPreset(std::string("presets/screens/") + screenPresetName + ".spreset", sp)) {
+            if (PresetManager::LoadScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp)) {
                 for (const auto& d : devices) {
                     if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
                         lcd->SetLayout(sp.layout);
