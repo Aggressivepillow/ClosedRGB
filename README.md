@@ -1,48 +1,60 @@
 # ClosedRGB
 
-Lightweight, standalone RGB and display control for a personal build.  
+Lightweight, standalone RGB and display control for a personal build.
 GPL-2.0. No OpenRGB process required at runtime.
+
+## Status
+- **No device is controlled yet.** Every controller is a stub that logs what it would send.
+- USB devices (Gigabyte IT5711, Corsair Commander Core XT) are *detected* through hidapi
+  when it is available; otherwise they appear as simulated devices.
+- The G.Skill RAM (ENE, SMBus) is always simulated: the bus is never touched until the
+  OpenRGB detection checks are ported, because a wrong SMBus write can corrupt the RAM's SPD.
+- Effects, profiles, defaults and the Ryujin II screen preview all work in software.
 
 ## Features (current)
 - CLI and ImGui GUI (dark grey + lilac)
-- Placeholder support for:
-  - Gigabyte motherboard (RGB Fusion + ARGB headers)
-  - G.Skill Trident Z Royal DDR5
-  - Corsair Commander Core XT
-  - ASUS Ryujin II LCD (custom stats screen preview)
-- Save / load default colors
-- Named profiles (basic)
-- Screen renderer + GUI preview for Ryujin II
-- Automated tests
+- Devices: Gigabyte X870E AORUS PRO X3D ICE (IT5711), G.Skill Trident Z Royal DDR5 (ENE DRAM x2),
+  Corsair Commander Core XT, ASUS Ryujin II LCD (preview only)
+- 8 software effects with speed, brightness, hue, saturation and reverse
+- Default colors and named profiles, matched to devices by name
+- Effect and screen presets
+- Automated tests and CI (Windows MSVC + Linux GCC)
 
 ## Build
 
 ```bash
 cmake -B build
-cmake --build build
+cmake --build build --config Release
+ctest --test-dir build -C Release
 ```
 
-GUI requires OpenGL and is enabled by default (`ClosedRGB_GUI`).  
-Tests: `ctest --test-dir build`
+Options: `-DBUILD_GUI=OFF`, `-DBUILD_TESTS=OFF`, `-DBUILD_TOOLS=OFF`, `-DFETCH_HIDAPI=ON|OFF`.
+On Windows hidapi is downloaded and built automatically. On Linux install it with
+`sudo apt install libhidapi-dev`; the GUI also needs `libgl1-mesa-dev` and the X11 dev packages
+(`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev`).
 
 ## Run
 
 ```bash
-./build/ClosedRGB_CLI
+./build/ClosedRGB_CLI [--verbose]
 ./build/ClosedRGB_GUI
 ```
 
-CLI commands: `list`, `color`, `hex`, `screen`, `save`, `load`, `detect`, `help`
+CLI commands: `list`, `color`, `hex`, `effect`, `effects`, `profile save|load`, `screen`,
+`save`, `load`, `detect`, `help`. Effect names with spaces work as typed (`effect Color Cycle`).
+
+## Settings
+Saved in a per-user folder: `%APPDATA%\ClosedRGB` on Windows, `~/.config/ClosedRGB` on Linux
+(override with `CLOSEDRGB_CONFIG_DIR`). Files from older versions in the current folder are still read.
 
 ## Documentation
 - [ARCHITECTURE.md](ARCHITECTURE.md) — structure and how to extend
 - [HARDWARE.md](HARDWARE.md) — owner's devices
+- [DRIVERS.md](DRIVERS.md) — OpenRGB IDs and drivers
 - [PROTOCOLS.md](PROTOCOLS.md) — protocol notes
 - [RYUJIN_LCD.md](RYUJIN_LCD.md) — custom screen plan
-
-## Status
-Skeleton is ready for real protocol implementations once device IDs and testing are available.  
-Ryujin II screen can already render and preview a stats layout.
+- [tools/README.md](tools/README.md) — HID probe
 
 ## License
-GPL-2.0 (see LICENSE). Controller code adapted from OpenRGB inherits the same license.
+GPL-2.0 (see LICENSE). Controller code adapted from OpenRGB inherits the same license;
+keep OpenRGB's copyright headers on any ported file.
