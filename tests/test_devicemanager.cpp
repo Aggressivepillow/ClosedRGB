@@ -16,15 +16,17 @@ TEST(DeviceManagerTest, RegistersOwnerHardware) {
     DeviceManager mgr;
     mgr.DetectDevices();
 
-    // The RAM and the LCD are always registered (simulated until their
-    // protocols are implemented).
+    // The four RAM sticks and the LCD are always registered (the RAM is
+    // simulated without Administrator rights and PawnIO, as here).
     EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x70)", "DRAM"));
+    EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x71)", "DRAM"));
     EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x72)", "DRAM"));
+    EXPECT_TRUE(HasDevice(mgr, "ENE DRAM (0x73)", "DRAM"));
     EXPECT_TRUE(HasDevice(mgr, "ASUS Ryujin II LCD", "Display"));
 
 #ifndef HAVE_HIDAPI
     // Without hidapi the USB devices cannot be probed, so they are simulated.
-    ASSERT_EQ(mgr.GetDevices().size(), 5u);
+    ASSERT_EQ(mgr.GetDevices().size(), 7u);
     EXPECT_TRUE(HasDevice(mgr, "X870E AORUS PRO X3D ICE", "Motherboard"));
     EXPECT_TRUE(HasDevice(mgr, "Corsair Commander Core XT", "Cooler"));
     for (const auto& d : mgr.GetDevices()) {
@@ -32,8 +34,8 @@ TEST(DeviceManagerTest, RegistersOwnerHardware) {
     }
 #else
     // With hidapi, USB devices appear only if they are plugged in.
-    EXPECT_GE(mgr.GetDevices().size(), 3u);
-    EXPECT_LE(mgr.GetDevices().size(), 5u);
+    EXPECT_GE(mgr.GetDevices().size(), 5u);
+    EXPECT_LE(mgr.GetDevices().size(), 7u);
 #endif
 }
 
