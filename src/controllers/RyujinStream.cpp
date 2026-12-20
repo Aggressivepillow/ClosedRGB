@@ -215,6 +215,53 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     for (int x = 0; x < W; x += 20) fill(c, x, 0, 1, H, kGrid);
     for (int y = 0; y < H; y += 20) fill(c, 0, y, W, 1, kGrid);
 
+    // Faint glitching skull behind the readings (owner's request). Original
+    // 20x19 pixel art, 9 px per cell, pink with a cyan/pink split; on some
+    // frames bands of rows jump sideways and the eye sockets flicker.
+    {
+        static const char* kSkull[] = {
+            "......########......",
+            "....############....",
+            "...##############...",
+            "..################..",
+            ".##################.",
+            ".##################.",
+            "####################",
+            "###....######....###",
+            "##......####......##",
+            "##......####......##",
+            "##......####......##",
+            "###....######....###",
+            ".########..########.",
+            "..######....######..",
+            "...######..######...",
+            "....############....",
+            "....#.##.##.##.#....",
+            "....############....",
+            ".....##########.....",
+        };
+        constexpr int kRows = sizeof(kSkull) / sizeof(kSkull[0]), kCols = 20, kCell = 9;
+        const int sx0 = (W - kCols * kCell) / 2, sy0 = (H - kRows * kCell) / 2 + 4;
+        const bool glitching = frame % 5 == 2 || frame % 13 == 0;
+        for (int r = 0; r < kRows; ++r) {
+            int dx = 0;
+            if (glitching) {
+                const uint32_t h = (static_cast<uint32_t>(frame) * 73856093u) ^ (static_cast<uint32_t>(r / 2) * 19349663u);
+                if ((h >> 3) % 3 == 0) dx = static_cast<int>((h >> 7) % 25) - 12;
+            }
+            for (int col = 0; col < kCols; ++col) {
+                const int x = sx0 + col * kCell + dx, y = sy0 + r * kCell;
+                if (kSkull[r][col] == '#') {
+                    c.Blend(x - 3, y, kCell, kCell, kCyan, 10);  // colour split
+                    c.Blend(x + 3, y, kCell, kCell, kPink, 12);
+                    c.Blend(x, y, kCell, kCell, kPink, 30);
+                } else if (r >= 7 && r <= 11 && (col < 7 || col > 12) && col > 1 && col < 18 && frame % 7 == 3) {
+                    c.Blend(x, y, kCell, kCell, kPink, 40);  // eyes flicker
+                }
+            }
+        }
+    }
+
     // HUD corner brackets.
     const int L = 18, T = 3;
     for (int cx : {4, W - 4 - L})
@@ -257,7 +304,7 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     c.GlowText((W - gw) / 2, 128, ghz + " GHZ", gs, 0xB8FBFF, kCyan);
 
     // Usage: segmented bar, cyan to pink to purple.
-    const int segs = 24, bx = 16, by = 174, bw = W - 32, bh = 18, gap = 2;
+    const int segs = 24, bx = 16, by = 166, bw = W - 32, bh = 16, gap = 2;
     const int segW = (bw - (segs - 1) * gap) / segs;
     const float load = host.cpuLoad ? std::clamp(*host.cpuLoad, 0.0f, 100.0f) : 0.0f;
     const int lit = host.cpuLoad ? static_cast<int>(load / 100.0f * segs + 0.5f) : 0;
@@ -280,11 +327,13 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
             fill(c, sx, by, segW, bh, 0x1A1024);
         }
     }
-    text(c, bx, by + bh + 10, "LOAD", 2, kPink);
-    text(c, bx + Canvas::TextWidth("LOAD ", 2), by + bh + 10, Num(host.cpuLoad, "%.0f%%"), 2, kWhite);
+    // Load label and percentage, large (owner: "make the load and % larger").
+    const int ly = by + bh + 8;
+    c.GlowText(bx, ly, "LOAD", 3, kPink, 0x5A0A4A);
+    c.GlowText(bx + Canvas::TextWidth("LOAD ", 3), ly, Num(host.cpuLoad, "%.0f%%"), 3, kWhite, kPink);
     {
         const std::string tag = (frame % 2 == 0) ? "SYS OK -" : "SYS OK  ";
-        text(c, W - 16 - Canvas::TextWidth(tag, 1), by + bh + 14, tag, 1, kCyan);
+        text(c, W - 16 - Canvas::TextWidth(tag, 1), ly + 7, tag, 1, kCyan);
     }
 
     // CRT feel: a soft sweep band moving down the screen, then scanlines.
