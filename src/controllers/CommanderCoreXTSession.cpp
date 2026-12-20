@@ -1,3 +1,6 @@
+// Portions adapted from OpenRGB's CorsairCommanderCoreController
+// (Jeff P., Nikola Jurkovic), SPDX-License-Identifier: GPL-2.0-or-later
+
 #include "controllers/CommanderCoreXTSession.h"
 #include "controllers/CommanderCoreXTProtocol.h"
 #include "Logger.h"
