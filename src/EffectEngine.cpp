@@ -83,7 +83,7 @@ uint32_t Mix32(uint32_t x) {
 }
 
 // Where the Glitch effect is at `seconds`: 100 ms slots, one burst of 3-6
-// slots at a random place in every 25-slot (2.5 s) window. Deterministic, so
+// slots at a random place in every 40-slot (4 s) window. Deterministic, so
 // it can be tested and every device on a header agrees.
 struct GlitchState {
     bool active = false;
@@ -95,15 +95,49 @@ GlitchState GlitchAt(float seconds) {
     GlitchState g;
     if (!(seconds >= 0.0f)) return g;
     const long long slot = static_cast<long long>(std::floor(seconds * 10.0f));
-    const long long window = slot / 25;
+    const long long window = slot / 40;
     const uint32_t hw = Mix32(static_cast<uint32_t>(window) * 2654435761u + 0x51u);
-    const long long start = hw % 19, len = 3 + (hw >> 8) % 4;
-    const long long pos = slot - window * 25;
+    const long long start = hw % 34, len = 3 + (hw >> 8) % 4;
+    const long long pos = slot - window * 40;
     g.active = pos >= start && pos < start + len;
     g.bits = Mix32(static_cast<uint32_t>(slot) ^ 0x9e3779b9u);
     g.mode = static_cast<int>(g.bits % 4);
     return g;
 }
+
+// Starry-night twinkle for the Glitch effect: `count` LEDs on a dim sky of
+// the palette's last colour; each LED twinkles now and then (about 1 s, every
+// 2.5-4.5 s, skipping some) in a palette colour that changes per twinkle.
+std::vector<Color> Twinkle(const std::vector<Color>& pal, float t, int count) {
+    std::vector<Color> out;
+    out.reserve(static_cast<size_t>(count));
+    const Color sky = pal.back();
+    auto scale = [](const Color& c, float k) {
+        return Color(static_cast<uint8_t>(c.r * k), static_cast<uint8_t>(c.g * k), static_cast<uint8_t>(c.b * k));
+    };
+    const Color base = scale(sky, 0.12f);
+    for (int i = 0; i < count; ++i) {
+        const uint32_t h = Mix32(static_cast<uint32_t>(i) * 0x9e3779b1u + 0x7u);
+        const float period = 2.5f + static_cast<float>(h % 2000) / 1000.0f;
+        const float x = t / period + static_cast<float>((h >> 11) % 1000) / 1000.0f;
+        const float k = std::floor(x);
+        const float u = x - k;
+        const uint32_t hk = Mix32(h ^ static_cast<uint32_t>(static_cast<long long>(k)));
+        float b = 0.0f;
+        if (u < 0.35f && hk % 3 != 0) {
+            const float s = std::sin(3.14159265f * u / 0.35f);
+            b = s * s;
+        }
+        const Color star = pal[(hk >> 4) % pal.size()];
+        auto mix = [b](uint8_t a, uint8_t c) {
+            return static_cast<uint8_t>(std::lround(a + (static_cast<float>(c) - a) * b));
+        };
+        out.emplace_back(mix(base.r, star.r), mix(base.g, star.g), mix(base.b, star.b));
+    }
+    return out;
+}
+
+constexpr int kTwinkleLeds = 60;  // longer than a GPU strip, so no visible repeat
 
 }  // namespace
 
@@ -256,11 +290,22 @@ std::vector<Color> EffectEngine::PatternAt(float seconds) const {
         // along the strip so the colours travel round a fan ring.
         float t = seconds * current_.speed / Effect::kFadeLoopSeconds;
         if (current_.reverse) t = -t;
-        const int len = static_cast<int>(pal.size()) * Effect::kSpinLedsPerColor;
-        const GlitchState g = current_.type == EffectType::Glitch ? GlitchAt(seconds) : GlitchState{};
-        if (g.active && g.mode == 1) t += 0.3f + static_cast<float>((g.bits >> 4) % 5) * 0.1f;  // jump
-        for (int i = 0; i < len; ++i) {
-            out.push_back(EffectManager::PaletteAt(pal, static_cast<float>(i) / len - t));
+        const bool glitch = current_.type == EffectType::Glitch;
+        const GlitchState g = glitch ? GlitchAt(seconds) : GlitchState{};
+        int len = static_cast<int>(pal.size()) * Effect::kSpinLedsPerColor;
+        if (glitch) {
+            // Starry-night twinkle (owner: "a star night twinkle then glitch").
+            len = kTwinkleLeds;
+            out = Twinkle(pal, std::abs(seconds * current_.speed), len);
+            if (g.active && g.mode == 1) {
+                // Scramble: every LED jumps to a random palette colour.
+                for (int i = 0; i < len; ++i)
+                    out[static_cast<size_t>(i)] = pal[Mix32(g.bits + static_cast<uint32_t>(i) * 31u) % pal.size()];
+            }
+        } else {
+            for (int i = 0; i < len; ++i) {
+                out.push_back(EffectManager::PaletteAt(pal, static_cast<float>(i) / len - t));
+            }
         }
         if (g.active) {
             if (g.mode == 0) {

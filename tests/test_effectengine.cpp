@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <gtest/gtest.h>
 #include "EffectEngine.h"
 #include <thread>
@@ -156,7 +157,7 @@ TEST(PaletteTest, SpinNeedsTwoColours) {
     EXPECT_TRUE(engine.PatternAt(1.0f).empty());
 }
 
-TEST(PaletteTest, GlitchIsSpinWithBursts) {
+TEST(PaletteTest, GlitchIsTwinkleWithBursts) {
     EffectEngine engine;
     Effect glitch;
     ASSERT_TRUE(EffectManager::FindBuiltIn("glitch", glitch));
@@ -165,36 +166,34 @@ TEST(PaletteTest, GlitchIsSpinWithBursts) {
     engine.SetEffect(glitch);
     ASSERT_TRUE(engine.IsPatternEffect());
 
-    Effect spin = glitch;
-    spin.type = EffectType::Spin;
-    EffectEngine spinEngine;
-    spinEngine.SetEffect(spin);
-
-    // Sample 20 s at the background's 50 ms rate: mostly the plain spin, with
-    // some glitched frames, including at least one blackout and one white spark.
-    int same = 0, glitched = 0, dark = 0, white = 0;
-    for (int i = 0; i < 400; ++i) {
+    // Sample 40 s at the background's 50 ms rate.
+    int dark = 0, white = 0, changes = 0, bright = 0;
+    std::vector<Color> prev;
+    for (int i = 0; i < 800; ++i) {
         const float s = i * 0.05f;
         const auto g = engine.PatternAt(s);
-        ASSERT_EQ(g.size(), 3u * Effect::kSpinLedsPerColor);
+        ASSERT_EQ(g.size(), 60u);
         EXPECT_EQ(g, engine.PatternAt(s));  // deterministic
-        if (g == spinEngine.PatternAt(s)) {
-            ++same;
-            continue;
-        }
-        ++glitched;
+        if (!prev.empty() && g != prev) ++changes;
+        prev = g;
         int off = 0;
         for (const auto& c : g) {
             if (c == Color(0, 0, 0)) ++off;
             if (c == Color(255, 255, 255)) ++white;
+            if (std::max({c.r, c.g, c.b}) > 200) ++bright;
         }
-        if (off >= static_cast<int>(g.size()) / 2) ++dark;
+        if (off >= static_cast<int>(g.size()) / 2) ++dark;  // blackout burst
     }
-    EXPECT_GT(same, 300);      // the glitches are short
-    EXPECT_GT(glitched, 20);   // but they happen (one burst per 2.5 s)
-    EXPECT_GT(dark, 0);
-    EXPECT_GT(white, 0);
+    EXPECT_GT(changes, 600);  // always twinkling
+    EXPECT_GT(bright, 0);     // stars reach full colour
+    EXPECT_GT(dark, 0);       // blackout bursts happen
+    EXPECT_GT(white, 0);      // and white sparks
 
+    // Between bursts the sky is never fully off: every LED has the dim glow.
+    const auto quiet = engine.PatternAt(0.0f);
+    int lit = 0;
+    for (const auto& c : quiet) lit += (c.r | c.g | c.b) != 0;
+    EXPECT_GT(lit, 50);
     EXPECT_EQ(EffectManager::NameOf(EffectType::Glitch), "Glitch");
     EffectType t;
     ASSERT_TRUE(EffectManager::TypeFromName("GLITCH", t));

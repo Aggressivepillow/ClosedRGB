@@ -332,7 +332,8 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
     c.GlowText((W - gw) / 2, 128, ghz + " GHZ", gs, 0xB8FBFF, kCyan);
 
     // Usage: segmented bar, cyan to pink to purple.
-    const int segs = 24, bx = 16, by = 166, bw = W - 32, bh = 16, gap = 2;
+    // 12 big segments (owner: "make the load bars a bit bigger and not so many").
+    const int segs = 12, bx = 16, by = 164, bw = W - 32, bh = 22, gap = 4;
     const int segW = (bw - (segs - 1) * gap) / segs;
     const float load = host.cpuLoad ? std::clamp(*host.cpuLoad, 0.0f, 100.0f) : 0.0f;
     const int lit = host.cpuLoad ? static_cast<int>(load / 100.0f * segs + 0.5f) : 0;
