@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "HardwareOutput.h"
+#include "Handover.h"
 #include "controllers/RyujinIIProtocol.h"
 #include "controllers/RyujinLCDController.h"
 #include "controllers/RyujinStream.h"
@@ -538,4 +539,21 @@ TEST(HostSensors, CpuLoadAndGpuLoad) {
     EXPECT_FLOAT_EQ(*CpuSpeedMHz(4700.0, 115.0), 5405.0f);
     EXPECT_FALSE(CpuSpeedMHz(0.0, 100.0).has_value());
     EXPECT_FALSE(CpuSpeedMHz(4700.0, 0.0).has_value());
+}
+
+TEST(Handover, GuiPausesOnlyLighting) {
+    HardwareOutput::SetEnabled(true);
+    EXPECT_TRUE(HardwareOutput::LightingEnabled());
+    HardwareOutput::SetLightingPaused(true);
+    EXPECT_TRUE(HardwareOutput::Enabled());  // RAM and the Ryujin screen keep going
+    EXPECT_FALSE(HardwareOutput::LightingEnabled());
+    HardwareOutput::SetLightingPaused(false);
+    HardwareOutput::SetEnabled(false);
+    EXPECT_FALSE(HardwareOutput::LightingEnabled());
+
+    EXPECT_FALSE(Handover::GuiHasLighting());
+    Handover::SetGuiHasLighting(true);
+    EXPECT_TRUE(Handover::GuiHasLighting());
+    Handover::SetGuiHasLighting(false);
+    EXPECT_FALSE(Handover::GuiHasLighting());
 }

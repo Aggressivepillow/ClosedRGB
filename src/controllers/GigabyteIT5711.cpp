@@ -188,7 +188,7 @@ void GigabyteIT5711::Tick() {
     // and the published status, so SetColor/GetStatus never wait for USB.
     std::lock_guard<std::mutex> lock(mutex_);
     if (!connected_ || simulated_) return;
-    if (!HardwareOutput::Enabled()) {
+    if (!HardwareOutput::LightingEnabled()) {
         if (transport_) {
             CloseLocked();
             PublishLocked();
@@ -276,7 +276,7 @@ void GigabyteIT5711::SetPattern(const std::vector<Color>& colors) {
         havePending_ = true;
         pendingDirty_ = true;
     }
-    if (!HardwareOutput::Enabled() || simulated_) {
+    if (!HardwareOutput::LightingEnabled() || simulated_) {
         LOG_DEBUG("IT5711 (dry run) " << colors.size() << " colour(s), first " << colors[0].ToHex());
     }
     // Sent by the background thread: one colour is ~35 USB reports (headers

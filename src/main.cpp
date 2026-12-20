@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -24,6 +25,7 @@
 #include "Platform.h"
 #include "SelfTest.h"
 #include "HardwareOutput.h"
+#include "Handover.h"
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/GigabyteIT5711.h"
 #include "controllers/RyujinLCDController.h"
@@ -592,7 +594,34 @@ int RunBackground() {
         return 1;
     }
     LOG_INFO("Background mode: saved lighting restored. Running until stopped.");
+    // Follow the GUI: pause the USB lighting while it sends lighting itself,
+    // and pick up the startup lighting again when it is saved or the GUI lets go.
+    auto profileTime = [] {
+        std::error_code ec;
+        const auto t = std::filesystem::last_write_time(Config::ProfilePath(kStartupProfile, true), ec);
+        return ec ? std::filesystem::file_time_type{} : t;
+    };
+    auto lastProfileTime = profileTime();
+    auto lastCheck = std::chrono::steady_clock::now();
     while (!g_stop) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastCheck >= std::chrono::milliseconds(500)) {
+            lastCheck = now;
+            const bool gui = Handover::GuiHasLighting();
+            if (gui && !HardwareOutput::LightingPaused()) {
+                HardwareOutput::SetLightingPaused(true);
+                LOG_INFO("The GUI is sending lighting: background lighting paused (RAM and Ryujin screen continue).");
+            } else if (!gui && HardwareOutput::LightingPaused()) {
+                HardwareOutput::SetLightingPaused(false);
+                LoadStartupLighting(manager);
+                LOG_INFO("The GUI let go of the lighting: startup lighting restored.");
+            }
+            const auto t = profileTime();
+            if (t != lastProfileTime) {
+                lastProfileTime = t;
+                if (LoadStartupLighting(manager)) LOG_INFO("Startup lighting changed: applied.");
+            }
+        }
         manager.UpdateEffects();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }

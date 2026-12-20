@@ -127,7 +127,7 @@ void CorsairCommanderCoreXT::Tick() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!connected_ || simulated_) return;
 
-    if (!HardwareOutput::Enabled()) {
+    if (!HardwareOutput::LightingEnabled()) {
         if (session_) CloseSessionLocked();
         return;
     }
@@ -181,7 +181,7 @@ void CorsairCommanderCoreXT::SetColor(uint8_t r, uint8_t g, uint8_t b) {
         havePending_ = true;
         pendingDirty_ = true;
     }
-    if (!HardwareOutput::Enabled() || simulated_) {
+    if (!HardwareOutput::LightingEnabled() || simulated_) {
         LOG_DEBUG("Commander Core XT (dry run) color " << c.ToHex());
         return;
     }
