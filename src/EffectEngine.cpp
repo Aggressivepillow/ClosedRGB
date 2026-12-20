@@ -91,14 +91,15 @@ struct GlitchState {
     uint32_t bits = 0;  // per-slot randomness
 };
 
-GlitchState GlitchAt(float seconds) {
+GlitchState GlitchAt(float seconds, long long windowSlots = 40) {
     GlitchState g;
     if (!(seconds >= 0.0f)) return g;
+    if (windowSlots < 10) windowSlots = 10;
     const long long slot = static_cast<long long>(std::floor(seconds * 10.0f));
-    const long long window = slot / 40;
+    const long long window = slot / windowSlots;
     const uint32_t hw = Mix32(static_cast<uint32_t>(window) * 2654435761u + 0x51u);
-    const long long start = hw % 34, len = 3 + (hw >> 8) % 4;
-    const long long pos = slot - window * 40;
+    const long long start = hw % (windowSlots - 6), len = 3 + (hw >> 8) % 4;
+    const long long pos = slot - window * windowSlots;
     g.active = pos >= start && pos < start + len;
     g.bits = Mix32(static_cast<uint32_t>(slot) ^ 0x9e3779b9u);
     g.mode = static_cast<int>(g.bits % 4);
@@ -138,6 +139,14 @@ std::vector<Color> Twinkle(const std::vector<Color>& pal, float t, int count) {
 }
 
 constexpr int kTwinkleLeds = 60;  // longer than a GPU strip, so no visible repeat
+
+// Solid Glitch: one burst per kFadeLoopSeconds / speed seconds (so ":12" on
+// the command line = one glitch every 12 s), in 100 ms slots.
+long long SolidGlitchWindowSlots(float speed) {
+    if (!(speed > 0.0f)) speed = 1.0f;
+    const double slots = std::round(Effect::kFadeLoopSeconds * 10.0 / speed);
+    return static_cast<long long>(std::clamp(slots, 10.0, 6000.0));
+}
 
 // Solid Glitch: pal[0] held solid; during a burst the colour (or, on a strip,
 // each LED) breaks to one of the accent colours pal[1..]. Mode 0 flickers
@@ -284,7 +293,7 @@ Color EffectEngine::Update() {
             // Single colour: pal[0] solid; bursts flash an accent (or black).
             std::vector<Color> pal = current_.palette;
             if (pal.empty()) pal = {current_.color};
-            result = SolidGlitchColorAt(pal, GetElapsed());
+            result = SolidGlitchColorAt(pal, GetElapsed(), Effect::kFadeLoopSeconds / current_.speed);
             break;
         }
 
@@ -302,9 +311,9 @@ Color EffectEngine::Update() {
     return ApplyBrightness(result, current_.brightness);
 }
 
-Color EffectEngine::SolidGlitchColorAt(const std::vector<Color>& pal, float seconds) {
+Color EffectEngine::SolidGlitchColorAt(const std::vector<Color>& pal, float seconds, float interval) {
     if (pal.empty()) return Color(0, 0, 0);
-    const GlitchState g = GlitchAt(seconds);
+    const GlitchState g = GlitchAt(seconds, SolidGlitchWindowSlots(Effect::kFadeLoopSeconds / interval));
     if (!g.active) return pal.front();
     if (g.mode == 0) return ((g.bits >> 2) & 1u) ? Color(0, 0, 0) : pal.front();  // dropout flicker (bits % 4 == 0 here)
     if (pal.size() < 2) return pal.front();
@@ -328,7 +337,7 @@ std::vector<Color> EffectEngine::PatternAt(float seconds) const {
     if (current_.type == EffectType::Pattern) {
         out = pal;
     } else if (current_.type == EffectType::SolidGlitch) {
-        out = SolidGlitchStrip(pal, GlitchAt(seconds), kTwinkleLeds);
+        out = SolidGlitchStrip(pal, GlitchAt(seconds, SolidGlitchWindowSlots(current_.speed)), kTwinkleLeds);
     } else {
         // Spin: a gradient of kSpinLedsPerColor LEDs per colour, shifted
         // along the strip so the colours travel round a fan ring.

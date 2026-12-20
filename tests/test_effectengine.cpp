@@ -167,7 +167,7 @@ TEST(PaletteTest, SolidGlitchHoldsWhiteAndBreaksToAccents) {
     // Single colour (the pump): 40 s at 50 ms steps.
     int base = 0, purple = 0, cyan = 0, black = 0;
     for (int i = 0; i < 800; ++i) {
-        const Color c = EffectEngine::SolidGlitchColorAt(pal, i * 0.05f);
+        const Color c = EffectEngine::SolidGlitchColorAt(pal, i * 0.05f, 4.0f);
         if (c == pal[0]) ++base;
         else if (c == pal[1]) ++purple;
         else if (c == pal[2]) ++cyan;
@@ -182,7 +182,20 @@ TEST(PaletteTest, SolidGlitchHoldsWhiteAndBreaksToAccents) {
     EXPECT_LE(800 - base, 10 * 12 + 10);
 
     // Strip view: all white between bursts, accents/black only during them.
+    // One burst per interval: count burst starts over 120 s at 12 s.
+    int starts = 0;
+    bool was = false;
+    for (int i = 0; i < 2400; ++i) {
+        const bool now = EffectEngine::SolidGlitchColorAt(pal, i * 0.05f, 12.0f) != pal[0] ||
+                         (i % 2 == 1 && was);  // dropout slots can show white
+        if (now && !was) ++starts;
+        was = now;
+    }
+    EXPECT_GE(starts, 8);
+    EXPECT_LE(starts, 30);  // ~10 bursts; a flicker may split one
+
     EffectEngine engine;
+    sg.speed = Effect::kFadeLoopSeconds / 4.0f;  // one burst every 4 s
     engine.SetEffect(sg);
     ASSERT_TRUE(engine.IsPatternEffect());
     int brokenFrames = 0;
