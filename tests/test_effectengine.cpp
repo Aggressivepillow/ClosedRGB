@@ -155,3 +155,48 @@ TEST(PaletteTest, SpinNeedsTwoColours) {
     EXPECT_FALSE(engine.IsPatternEffect());
     EXPECT_TRUE(engine.PatternAt(1.0f).empty());
 }
+
+TEST(PaletteTest, GlitchIsSpinWithBursts) {
+    EffectEngine engine;
+    Effect glitch;
+    ASSERT_TRUE(EffectManager::FindBuiltIn("glitch", glitch));
+    EXPECT_EQ(glitch.type, EffectType::Glitch);
+    ASSERT_EQ(glitch.palette.size(), 3u);
+    engine.SetEffect(glitch);
+    ASSERT_TRUE(engine.IsPatternEffect());
+
+    Effect spin = glitch;
+    spin.type = EffectType::Spin;
+    EffectEngine spinEngine;
+    spinEngine.SetEffect(spin);
+
+    // Sample 20 s at the background's 50 ms rate: mostly the plain spin, with
+    // some glitched frames, including at least one blackout and one white spark.
+    int same = 0, glitched = 0, dark = 0, white = 0;
+    for (int i = 0; i < 400; ++i) {
+        const float s = i * 0.05f;
+        const auto g = engine.PatternAt(s);
+        ASSERT_EQ(g.size(), 3u * Effect::kSpinLedsPerColor);
+        EXPECT_EQ(g, engine.PatternAt(s));  // deterministic
+        if (g == spinEngine.PatternAt(s)) {
+            ++same;
+            continue;
+        }
+        ++glitched;
+        int off = 0;
+        for (const auto& c : g) {
+            if (c == Color(0, 0, 0)) ++off;
+            if (c == Color(255, 255, 255)) ++white;
+        }
+        if (off >= static_cast<int>(g.size()) / 2) ++dark;
+    }
+    EXPECT_GT(same, 300);      // the glitches are short
+    EXPECT_GT(glitched, 20);   // but they happen (one burst per 2.5 s)
+    EXPECT_GT(dark, 0);
+    EXPECT_GT(white, 0);
+
+    EXPECT_EQ(EffectManager::NameOf(EffectType::Glitch), "Glitch");
+    EffectType t;
+    ASSERT_TRUE(EffectManager::TypeFromName("GLITCH", t));
+    EXPECT_EQ(t, EffectType::Glitch);
+}

@@ -160,6 +160,21 @@ TEST(ProfileFormatTest, PaletteRoundTrip) {
     EXPECT_EQ(loaded.devices[1].effect.type, EffectType::ColorFade);
     EXPECT_EQ(loaded.devices[1].effect.palette, fade.palette);
     std::remove(path.c_str());
+
+    // Glitch keeps its name and palette too.
+    Profile g;
+    g.name = "Glitch";
+    Effect glitch = EffectManager::Create(EffectType::Glitch, Color(0, 240, 255), 1.0f, 0.35f);
+    glitch.palette = {Color(0, 240, 255), Color(255, 43, 214), Color(128, 0, 255)};
+    g.devices.push_back({"X870E AORUS PRO X3D ICE", Color(0, 240, 255), glitch});
+    ASSERT_TRUE(ProfileManager::Save(path, g));
+    Profile gl;
+    ASSERT_TRUE(ProfileManager::Load(path, gl));
+    ASSERT_EQ(gl.devices.size(), 1u);
+    EXPECT_EQ(gl.devices[0].effect.type, EffectType::Glitch);
+    EXPECT_EQ(gl.devices[0].effect.name, "Glitch");
+    EXPECT_EQ(gl.devices[0].effect.palette, glitch.palette);
+    std::remove(path.c_str());
 }
 
 TEST(ProfileFormatTest, LoadsOriginalFormat) {

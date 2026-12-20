@@ -15,8 +15,11 @@ enum class EffectType {
     Off,
     ColorFade,  // smooth loop through `palette`; one loop = 15 s / speed
     Pattern,    // static: `palette` repeated across the LEDs (no animation)
-    Spin        // `palette` as a smooth gradient circling round the LEDs;
+    Spin,       // `palette` as a smooth gradient circling round the LEDs;
                 // one loop = 15 s / speed (single-LED devices fade instead)
+    Glitch      // Spin, broken up by short cyberpunk glitch bursts (blackout
+                // flicker, jumps, white sparks, flat flashes): one burst of
+                // 0.3-0.6 s somewhere in every 2.5 s
 };
 
 struct Effect {

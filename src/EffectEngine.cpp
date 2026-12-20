@@ -71,6 +71,42 @@ static Color ApplyBrightness(Color c, float brightness) {
     );
 }
 
+namespace {
+
+uint32_t Mix32(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+// Where the Glitch effect is at `seconds`: 100 ms slots, one burst of 3-6
+// slots at a random place in every 25-slot (2.5 s) window. Deterministic, so
+// it can be tested and every device on a header agrees.
+struct GlitchState {
+    bool active = false;
+    int mode = 0;       // 0 blackout, 1 jump, 2 sparks, 3 flat flash
+    uint32_t bits = 0;  // per-slot randomness
+};
+
+GlitchState GlitchAt(float seconds) {
+    GlitchState g;
+    if (!(seconds >= 0.0f)) return g;
+    const long long slot = static_cast<long long>(std::floor(seconds * 10.0f));
+    const long long window = slot / 25;
+    const uint32_t hw = Mix32(static_cast<uint32_t>(window) * 2654435761u + 0x51u);
+    const long long start = hw % 19, len = 3 + (hw >> 8) % 4;
+    const long long pos = slot - window * 25;
+    g.active = pos >= start && pos < start + len;
+    g.bits = Mix32(static_cast<uint32_t>(slot) ^ 0x9e3779b9u);
+    g.mode = static_cast<int>(g.bits % 4);
+    return g;
+}
+
+}  // namespace
+
 Color EffectEngine::Update() {
     float t = GetElapsed() * current_.speed;
     if (current_.reverse) t = -t;
@@ -171,6 +207,20 @@ Color EffectEngine::Update() {
             break;
         }
 
+        case EffectType::Glitch: {
+            // Single-LED view: the fade, with the glitch bursts on top.
+            std::vector<Color> pal = current_.palette;
+            if (pal.size() < 2) pal = {current_.color, Color(0, 0, 0)};
+            result = EffectManager::PaletteAt(pal, t / Effect::kFadeLoopSeconds);
+            const GlitchState g = GlitchAt(GetElapsed());
+            if (g.active) {
+                if (g.mode == 0) result = Color(0, 0, 0);
+                else if (g.mode == 2) result = Color(255, 255, 255);
+                else result = pal[(g.bits >> 4) % pal.size()];
+            }
+            break;
+        }
+
         case EffectType::Pattern:  // single-colour view of a pattern: its first colour
             result = current_.palette.empty() ? current_.color : current_.palette[0];
             break;
@@ -186,7 +236,8 @@ Color EffectEngine::Update() {
 }
 
 bool EffectEngine::IsPatternEffect() const {
-    return (current_.type == EffectType::Pattern || current_.type == EffectType::Spin) &&
+    return (current_.type == EffectType::Pattern || current_.type == EffectType::Spin ||
+            current_.type == EffectType::Glitch) &&
            current_.palette.size() > 1;
 }
 
@@ -206,8 +257,26 @@ std::vector<Color> EffectEngine::PatternAt(float seconds) const {
         float t = seconds * current_.speed / Effect::kFadeLoopSeconds;
         if (current_.reverse) t = -t;
         const int len = static_cast<int>(pal.size()) * Effect::kSpinLedsPerColor;
+        const GlitchState g = current_.type == EffectType::Glitch ? GlitchAt(seconds) : GlitchState{};
+        if (g.active && g.mode == 1) t += 0.3f + static_cast<float>((g.bits >> 4) % 5) * 0.1f;  // jump
         for (int i = 0; i < len; ++i) {
             out.push_back(EffectManager::PaletteAt(pal, static_cast<float>(i) / len - t));
+        }
+        if (g.active) {
+            if (g.mode == 0) {
+                // Blackout flicker; a few LEDs hang on.
+                for (int i = 0; i < len; ++i)
+                    if ((Mix32(g.bits + static_cast<uint32_t>(i)) & 3u) != 0) out[static_cast<size_t>(i)] = Color(0, 0, 0);
+            } else if (g.mode == 2) {
+                // White sparks on about a third of the LEDs.
+                for (int i = 0; i < len; ++i)
+                    if (Mix32(g.bits ^ (static_cast<uint32_t>(i) * 0x27d4eb2du)) % 3 == 0)
+                        out[static_cast<size_t>(i)] = Color(255, 255, 255);
+            } else if (g.mode == 3) {
+                // Flat flash of one palette colour.
+                const Color flash = pal[(g.bits >> 4) % pal.size()];
+                for (auto& c : out) c = flash;
+            }
         }
     }
     for (auto& c : out) c = ApplyBrightness(ApplyHSV(c, current_.hue, current_.saturation), current_.brightness);
