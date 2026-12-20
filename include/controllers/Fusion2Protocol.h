@@ -33,13 +33,17 @@ constexpr uint8_t kCmdGetCalibration = 0x61;  // IT5711: byte order of strips 2-
 constexpr uint8_t kEffectStatic = 1;
 constexpr uint8_t kSupportsLampArray = 0x02;  // bit in Info::supportFlags
 
-// One lighting zone, identified by its LED index (0..10). Onboard zones on the
-// IT5711 are also small addressable strips: `directHeader` is the packet
-// header for per-LED ("direct") colours, 0 if there is none.
+// One lighting zone, identified by its LED index (0..10). Every zone ClosedRGB
+// drives is also an addressable strip: `directHeader` is the packet header for
+// per-LED ("direct") colours, `calSlot` picks its R/G/B order (0-5, OpenRGB
+// dled[]), and `directLeds` is how many LEDs are written in direct mode (more
+// than the strip has; the controller ignores the rest).
 struct Zone {
     const char* name;
     int ledIndex;
     uint8_t directHeader;
+    int calSlot;
+    int directLeds;
 };
 
 // Where R, G and B go inside each 3-byte LED of a direct packet.
@@ -51,10 +55,11 @@ struct ByteOrder {
 // False unless it is a permutation of 0, 1, 2.
 bool DecodeByteOrder(uint32_t word, ByteOrder& out);
 
-// Onboard (non-header) zones of the X870E AORUS PRO X3D ICE, from OpenRGB's
-// layout 11 for 048D:5711. ARGB headers (D_LED1..3) and the 12 V header
-// (LED_C) are deliberately not listed: ClosedRGB never writes to them.
-const std::vector<Zone>& OnboardZones();
+// Zones of the X870E AORUS PRO X3D ICE, from OpenRGB's layout 11 for
+// 048D:5711: the three ARGB headers (D_LED1-3, where the owner's Lian Li fan
+// and GPU lights are), the I/O cover and the chipset accent. The 12 V RGB
+// header (LED_C, idx 4) is deliberately not listed.
+const std::vector<Zone>& LightingZones();
 
 // Bit mask (1 << ledIndex) of the given zones.
 uint32_t ZoneMask(const std::vector<Zone>& zones);
@@ -83,11 +88,12 @@ std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces);
 std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& c, int ledCount,
                                                    const ByteOrder& order);
 
-// Byte orders for the two onboard strips from the kCmdGetCalibration reply
-// (cal_strip4 at [12..15], cal_strip5 at [16..19]). Each one that is missing
-// or invalid keeps its default (R, G, B).
-void ParseOnboardCalibration(const std::vector<uint8_t>& report, ByteOrder& onboard1,
-                             ByteOrder& onboard2);
+// R/G/B order for each of the six strips (OpenRGB dled[0..5]). Slots 0 and 1
+// come from the kCmdGetInfo reply ([44..47], [48..51]), slots 2-5 from the
+// kCmdGetCalibration reply ([4..7] .. [16..19]). A missing or invalid word
+// leaves that slot unchanged (default R, G, B).
+void ParseInfoCalibration(const std::vector<uint8_t>& infoReport, ByteOrder (&slots)[6]);
+void ParseExtraCalibration(const std::vector<uint8_t>& calReport, ByteOrder (&slots)[6]);
 
 struct Info {
     uint8_t product = 0;

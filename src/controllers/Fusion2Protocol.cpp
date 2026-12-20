@@ -21,10 +21,14 @@ uint32_t GetLE32(const std::vector<uint8_t>& p, size_t at) {
 }
 } // namespace
 
-const std::vector<Zone>& OnboardZones() {
+const std::vector<Zone>& LightingZones() {
+    // name, LED index, direct header, calibration slot, direct LEDs
     static const std::vector<Zone> zones = {
-        {"I/O Cover", 9, 0x64},        // OpenRGB LED10 / ONBOARD1_ARGB
-        {"Chipset Accent", 10, 0x65},  // OpenRGB LED11 / ONBOARD2_ARGB
+        {"D_LED1 header", 5, 0x58, 0, 120},
+        {"D_LED2 header", 6, 0x59, 1, 120},
+        {"D_LED3 header", 7, 0x62, 2, 120},
+        {"I/O Cover", 9, 0x64, 4, 32},        // OpenRGB LED10 / ONBOARD1_ARGB
+        {"Chipset Accent", 10, 0x65, 5, 32},  // OpenRGB LED11 / ONBOARD2_ARGB
     };
     return zones;
 }
@@ -136,10 +140,15 @@ std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& 
     return out;
 }
 
-void ParseOnboardCalibration(const std::vector<uint8_t>& r, ByteOrder& onboard1, ByteOrder& onboard2) {
+void ParseInfoCalibration(const std::vector<uint8_t>& r, ByteOrder (&slots)[6]) {
+    if (r.size() < kPacketSize || r[0] != kReportId) return;
+    DecodeByteOrder(GetLE32(r, 44), slots[0]);
+    DecodeByteOrder(GetLE32(r, 48), slots[1]);
+}
+
+void ParseExtraCalibration(const std::vector<uint8_t>& r, ByteOrder (&slots)[6]) {
     if (r.size() < 20 || r[0] != kReportId) return;
-    DecodeByteOrder(GetLE32(r, 12), onboard1);
-    DecodeByteOrder(GetLE32(r, 16), onboard2);
+    for (int i = 0; i < 4; ++i) DecodeByteOrder(GetLE32(r, 4 + 4 * static_cast<size_t>(i)), slots[2 + i]);
 }
 
 // Layout (OpenRGB IT8297Report): [0] report id, [1] product, [2] device num,

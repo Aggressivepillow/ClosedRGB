@@ -44,7 +44,7 @@ Write-Host "`n--- Unit tests ---" -ForegroundColor Yellow
 ctest --test-dir build -C Release --output-on-failure
 $unit = $LASTEXITCODE
 
-Write-Host "`n--- Hardware self-test (watch the pump, then the motherboard I/O cover and chipset) ---" -ForegroundColor Yellow
+Write-Host "`n--- Hardware self-test (watch the pump, then the motherboard lights) ---" -ForegroundColor Yellow
 $cli = Join-Path $repoPath "build\Release\ClosedRGB_CLI.exe"
 if (-not (Test-Path $cli)) { $cli = Join-Path $repoPath "build\ClosedRGB_CLI.exe" }
 & $cli --selftest --live

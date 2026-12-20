@@ -208,7 +208,7 @@ void GigabyteChecks(Report& r, DeviceManager& mgr, bool live) {
         return;
     }
 
-    // Visual: the I/O cover and chipset light go red, green, blue, white.
+    // Visual: the ARGB header lights, I/O cover and chipset go red, green, blue, white.
     HardwareOutput::SetEnabled(true);
     mgr.SetColor(index, 255, 0, 0);
     const bool opened = WaitFor([&] { return mb->GetStatus().live || !mb->GetStatus().lastError.empty(); },
@@ -238,7 +238,7 @@ void GigabyteChecks(Report& r, DeviceManager& mgr, bool live) {
 
 int RunSelfTest(bool live, std::ostream& out, const std::string& reportPath) {
     Report r;
-    out << "Running self-test" << (live ? " (LIVE: the pump lights, then the motherboard I/O cover and chipset light, will flash red, green, blue, white)"
+    out << "Running self-test" << (live ? " (LIVE: the pump lights, then the motherboard lights (ARGB headers, I/O cover, chipset), will flash red, green, blue, white)"
                                         : " (dry run)") << "...\n";
 
     DeviceManager mgr;
