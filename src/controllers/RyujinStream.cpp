@@ -252,11 +252,17 @@ Canvas StatsScreen(const HostReadings& host, const std::tm& now, int frame) {
             for (int col = 0; col < kCols; ++col) {
                 const int x = sx0 + col * kCell + dx, y = sy0 + r * kCell;
                 if (kSkull[r][col] == '#') {
-                    c.Blend(x - 3, y, kCell, kCell, kCyan, 10);  // colour split
-                    c.Blend(x + 3, y, kCell, kCell, kPink, 12);
-                    c.Blend(x, y, kCell, kCell, kPink, 30);
+                    // Cells on the outline are brighter so the shape reads
+                    // clearly (owner: "make the skull more noticeable").
+                    auto hole = [&](int rr, int cc) {
+                        return rr < 0 || rr >= kRows || cc < 0 || cc >= kCols || kSkull[rr][cc] != '#';
+                    };
+                    const bool edge = hole(r - 1, col) || hole(r + 1, col) || hole(r, col - 1) || hole(r, col + 1);
+                    c.Blend(x - 3, y, kCell, kCell, kCyan, 24);  // colour split
+                    c.Blend(x + 3, y, kCell, kCell, kPink, 26);
+                    c.Blend(x, y, kCell, kCell, kPink, edge ? 85 : 55);
                 } else if (r >= 7 && r <= 11 && (col < 7 || col > 12) && col > 1 && col < 18 && frame % 7 == 3) {
-                    c.Blend(x, y, kCell, kCell, kPink, 40);  // eyes flicker
+                    c.Blend(x, y, kCell, kCell, kPink, 70);  // eyes flicker
                 }
             }
         }
