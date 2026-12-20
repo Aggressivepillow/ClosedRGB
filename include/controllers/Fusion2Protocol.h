@@ -9,6 +9,7 @@
 // Every packet is a 64-byte HID feature report starting with report id 0xCC.
 
 #include "Color.h"
+#include "controllers/HidTransport.h"
 
 #include <cstdint>
 #include <string>
@@ -53,6 +54,15 @@ std::vector<uint8_t> BuildStaticEffect(int ledIndex, const Color& c, uint8_t bri
 
 // Apply the effects written for the zones in `mask` (and only those).
 std::vector<uint8_t> BuildApply(uint32_t mask);
+
+// Pick the lighting interface among a device's HID interfaces: usage page
+// 0xFF89 with usage 0xCC first, then any usage on page 0xFF89. The interface
+// number is not checked (Windows can report it differently). Returns the
+// index into `ifaces`, or -1 if none fits.
+int ChooseInterface(const std::vector<HidInterfaceInfo>& ifaces);
+
+// "interface 0, page 0xFF89, usage 0x00CC; ..." for log messages.
+std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces);
 
 struct Info {
     uint8_t product = 0;

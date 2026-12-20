@@ -134,6 +134,21 @@ TEST(Fusion2Protocol, ParsesInfo) {
     EXPECT_FALSE(F2::ParseInfo(wrongId, info));
 }
 
+TEST(Fusion2Protocol, ChoosesLightingInterface) {
+    std::vector<HidInterfaceInfo> ifaces = {
+        {"kbd", 0, 0x0001, 0x0006},
+        {"other", 0, 0xFF89, 0x0010},
+        {"light", 2, 0xFF89, 0x00CC},  // interface number not 0: still chosen
+    };
+    EXPECT_EQ(F2::ChooseInterface(ifaces), 2);
+    ifaces.pop_back();
+    EXPECT_EQ(F2::ChooseInterface(ifaces), 1);  // same vendor page, other usage
+    ifaces.pop_back();
+    EXPECT_EQ(F2::ChooseInterface(ifaces), -1);
+    EXPECT_EQ(F2::DescribeInterfaces(ifaces), "interface 0, page 0x0001, usage 0x0006");
+    EXPECT_EQ(F2::DescribeInterfaces({}), "none");
+}
+
 // ---------------------------------------------------------------------------
 // Device
 // ---------------------------------------------------------------------------

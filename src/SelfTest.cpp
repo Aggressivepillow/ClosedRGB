@@ -194,7 +194,8 @@ void GigabyteChecks(Report& r, DeviceManager& mgr, bool live) {
         }
     }
     if (!mb) {
-        r.Add("Gigabyte IT5711 detected", live ? Result::Fail : Result::Skip, "not found on USB");
+        r.Add("Gigabyte IT5711 detected", live ? Result::Fail : Result::Skip,
+              "not found, or its lighting interface was not found (see the log above)");
         return;
     }
     if (mb->IsSimulated()) {

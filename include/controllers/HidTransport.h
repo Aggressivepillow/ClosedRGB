@@ -33,6 +33,17 @@ public:
 std::string FindHidPath(uint16_t vid, uint16_t pid, int interfaceNumber,
                         uint16_t usagePage, uint16_t usage);
 
+// One HID interface/collection of a device, as hidapi enumerates it.
+struct HidInterfaceInfo {
+    std::string path;
+    int interfaceNumber = -1;
+    uint16_t usagePage = 0;
+    uint16_t usage = 0;
+};
+
+// Every HID interface of vid:pid (empty without hidapi).
+std::vector<HidInterfaceInfo> ListHidInterfaces(uint16_t vid, uint16_t pid);
+
 // Open a device by path with hidapi. Returns nullptr on failure or when built
 // without hidapi.
 std::unique_ptr<HidTransport> OpenHidTransport(const std::string& path);
