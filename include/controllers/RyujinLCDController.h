@@ -5,6 +5,7 @@
 #include "ScreenLayout.h"
 #include "controllers/HidTransport.h"
 #include "controllers/RyujinIIProtocol.h"
+#include "sensors/HostSensors.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -19,9 +20,11 @@
 
 // ASUS ROG Ryujin II / Ryujin III family LCD (owner's: Ryujin III WB 0B05:1B51).
 //
-// Hardware: the screen's built-in hardware-monitor (text) mode. While
-// HardwareOutput::Enabled(), a background thread reads the cooler's own
-// sensors every 2 s and sends up to four text lines (label + value); the
+// Hardware: the screen's built-in hardware-monitor (text) mode. Off unless
+// the settings file ryujin-lcd.txt says "text" (another program, e.g.
+// AIDA64, may own the screen). Then, while HardwareOutput::Enabled(), a
+// background thread sends CPU / GPU temperature (HostSensors) and the
+// cooler's own readings every 2 s as 3 (III) or 4 (II) text lines; the
 // firmware draws them in its dark theme. Only the commands RyujinII::
 // AllowedFrame() permits are sent: never pump/fan duty, display power,
 // media/flash or firmware commands. Pump and fans stay with Armoury Crate.
@@ -42,6 +45,7 @@ public:
 
     struct HwStatus {
         bool live = false;  // text mode set and lines accepted
+        HostReadings host;  // last PC temperatures
         std::string model;
         std::string firmware;
         // Raw replies read when the device was opened (diagnostics).
@@ -57,8 +61,16 @@ public:
     // One pass of the hardware thread (tests call it directly).
     void Tick();
 
-    // Lines shown for the given readings (pure; tested).
-    static std::vector<RyujinII::Line> BuildLines(const RyujinII::Cooler& cooler, bool haveCooler);
+    // Lines shown for the given readings (pure; tested). III (and the WB,
+    // which has no pump or liquid sensor): CPU, GPU, Fan. II: CPU, GPU,
+    // Liquid, Pump.
+    static std::vector<RyujinII::Line> BuildLines(RyujinII::Gen gen, const RyujinII::Cooler& cooler, bool haveCooler,
+                                                  const HostReadings& host);
+
+    // Text mode on/off (default: the settings file; on in the test constructor).
+    void SetTextOutput(bool on);
+    static bool TextOutputConfigured();  // ryujin-lcd.txt first line == "text"
+    void SetHostSensors(std::shared_ptr<HostSensors> sensors);
 
     static constexpr std::chrono::milliseconds kUpdate{2000};
     static constexpr std::chrono::milliseconds kReopen{5000};
@@ -97,6 +109,8 @@ private:
     mutable std::mutex ioMutex_;
     std::unique_ptr<HidTransport> transport_;
     bool textModeSet_ = false;
+    bool textOutput_ = true;
+    std::shared_ptr<HostSensors> hostSensors_;
     HwStatus hw_;  // working copy, under ioMutex_
     std::chrono::steady_clock::time_point lastUpdate_{};
     std::chrono::steady_clock::time_point lastOpenAttempt_{};

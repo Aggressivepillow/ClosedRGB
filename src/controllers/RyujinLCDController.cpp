@@ -1,6 +1,9 @@
 #include "controllers/RyujinLCDController.h"
 #include "Logger.h"
 #include "HardwareOutput.h"
+#include "Config.h"
+
+#include <fstream>
 
 RyujinLCDController::RyujinLCDController() {
     statsProvider_ = std::make_shared<StubSystemStatsProvider>();
@@ -83,15 +86,17 @@ bool RyujinLCDController::Detect() {
             gen_ = m.gen;
             modelName_ = m.name;
             simulated_ = false;
-            LOG_INFO(m.name << " found (0B05:" << std::hex << m.pid << std::dec
-                            << "). LCD text is sent only when hardware output is on; pump and fans are "
-                               "never touched.");
+            textOutput_ = TextOutputConfigured();
+            LOG_INFO(m.name << " found (0B05:" << std::hex << m.pid << std::dec << "). LCD text mode "
+                            << (textOutput_ ? "on" : "off (ryujin-lcd.txt: text to enable)")
+                            << "; pump and fans are never touched.");
             break;
         }
         if (simulated_) LOG_INFO("No Ryujin cooler found: LCD preview only");
     }
     hw_.model = modelName_;
     published_.model = modelName_;
+    if (!simulated_ && !hostSensors_) hostSensors_ = HostSensors::Open();
     // Always registered: the preview works without the cooler.
     if (!simulated_) thread_ = std::thread(&RyujinLCDController::ThreadMain, this);
     return true;
@@ -116,7 +121,7 @@ bool RyujinLCDController::OpenLocked() {
     if (!factory_) return false;
     transport_ = factory_();
     if (!transport_) {
-        hw_.lastError = "could not open the Ryujin II";
+        hw_.lastError = "could not open the Ryujin";
         PublishLocked();
         return false;
     }
@@ -164,19 +169,44 @@ bool RyujinLCDController::RequestLocked(uint8_t cmd, std::vector<uint8_t>& reply
     return true;  // no answer is not a transport error
 }
 
-std::vector<RyujinII::Line> RyujinLCDController::BuildLines(const RyujinII::Cooler& c, bool have) {
+std::vector<RyujinII::Line> RyujinLCDController::BuildLines(RyujinII::Gen gen, const RyujinII::Cooler& c, bool have,
+                                                            const HostReadings& host) {
     using namespace RyujinII;
     const std::string na = "N/A";
+    const std::string cpu = host.cpuC ? FormatTemp(*host.cpuC) : na + kUnitCelsius;
+    const std::string gpu = host.gpuC ? FormatTemp(*host.gpuC) : na + kUnitCelsius;
+    if (gen == Gen::III) {
+        return {{"CPU", cpu}, {"GPU", gpu}, {"Fan", have ? FormatRpm(c.pumpFanRpm) : na + kUnitRpm}};
+    }
     return {
+        {"CPU", cpu},
+        {"GPU", gpu},
         {"Liquid", have ? FormatTemp(c.liquidC) : na + kUnitCelsius},
         {"Pump", have ? FormatRpm(c.pumpRpm) : na + kUnitRpm},
-        {"Pump Fan", have ? FormatRpm(c.pumpFanRpm) : na + kUnitRpm},
     };
+}
+
+bool RyujinLCDController::TextOutputConfigured() {
+    std::ifstream f(Config::ResolveForRead("ryujin-lcd.txt"));
+    std::string line;
+    std::getline(f, line);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    return line == "text";
+}
+
+void RyujinLCDController::SetTextOutput(bool on) {
+    std::lock_guard<std::mutex> io(ioMutex_);
+    textOutput_ = on;
+}
+
+void RyujinLCDController::SetHostSensors(std::shared_ptr<HostSensors> sensors) {
+    std::lock_guard<std::mutex> io(ioMutex_);
+    hostSensors_ = std::move(sensors);
 }
 
 void RyujinLCDController::Tick() {
     std::lock_guard<std::mutex> io(ioMutex_);
-    if (!HardwareOutput::Enabled()) {
+    if (!HardwareOutput::Enabled() || !textOutput_) {
         // Stop sending; the screen keeps its last text until another program
         // (Armoury Crate) changes it.
         if (transport_) CloseLocked("");
@@ -200,7 +230,8 @@ void RyujinLCDController::Tick() {
         hw_.cooler = cooler;
         hw_.haveCooler = true;
     }
-    auto lines = BuildLines(hw_.cooler, hw_.haveCooler);
+    if (hostSensors_) hw_.host = hostSensors_->Read();
+    auto lines = BuildLines(gen_, hw_.cooler, hw_.haveCooler, hw_.host);
     if (lines.size() > static_cast<size_t>(RyujinII::MaxLines(gen_))) lines.resize(RyujinII::MaxLines(gen_));
     const int n = static_cast<int>(lines.size());
 

@@ -42,6 +42,13 @@ SHA-256 `91f9b4b1c39e3d399ce48477a89d8f6bd3e58a2241064a4daec3a1513dff56e5`. Pawn
 modules signed by its author. Copied next to `ClosedRGB_CLI.exe` at build time; PawnIOLib.dll
 comes from the PawnIO install (`Program Files\PawnIO`).
 
+## PawnIO/AMDFamily17.bin
+PawnIO's signed AMD Zen module from https://github.com/namazso/PawnIO.Modules (LGPL-2.1-or-later),
+taken from the embedded resources of the LibreHardwareMonitorLib 0.9.7-pre804 NuGet package
+(its copy of SmbusPIIX4.bin matched the hash above byte for byte).
+SHA-256 `dae74615761b78bdf064dfb3e136252ddcc6fc727d88f14738d0e5800d427a91`. ClosedRGB uses only its
+read-only `ioctl_read_smn` to read the CPU temperature (Tctl, SMN 0x59800), as Administrator.
+
 ## License Note
 Any controller code adapted from OpenRGB is subject to the **GPL-2.0** license.
 See the root `LICENSE` file.

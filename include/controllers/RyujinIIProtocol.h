@@ -80,6 +80,23 @@ std::vector<uint8_t> BuildLayoutBeginIII();
 std::vector<uint8_t> BuildLineIII(int slot, const Line& line);
 std::vector<uint8_t> BuildLayoutCommitIII(int lines);
 
+// Live picture stream (what AIDA64 uses; reported for the Ryujin II in
+// zaclanzon/ryujin-iii-lcd-linux docs/protocol.md, unverified on the III):
+// EC 51 20 00 00, then EC 7F 03 <frame size u32 LE>, then raw 320x240 BGR888
+// frames on the vendor interface's bulk OUT endpoint 0x01. Nothing is stored
+// on the cooler (no 72/73 file commands are ever sent).
+constexpr uint8_t kModeLiveStream = 0x20;
+constexpr uint8_t kModeDefaultAnimation = 0x14;  // the ROG animation
+constexpr uint8_t kStreamTransfer = 0x7F;
+constexpr uint8_t kStreamLive = 0x03;
+constexpr int kStreamWidth = 320;
+constexpr int kStreamHeight = 240;
+constexpr uint32_t kStreamFrameBytes = kStreamWidth * kStreamHeight * 3;  // 230400
+constexpr size_t kBulkChunk = 4096;
+std::vector<uint8_t> BuildLiveStreamMode();
+std::vector<uint8_t> BuildStreamStart(uint32_t frameBytes = kStreamFrameBytes);
+std::vector<uint8_t> BuildDefaultAnimation();
+
 // True only for frames ClosedRGB may send (see above).
 bool AllowedFrame(const std::vector<uint8_t>& frame);
 

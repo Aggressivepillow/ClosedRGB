@@ -26,6 +26,8 @@
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/GigabyteIT5711.h"
 #include "controllers/RyujinLCDController.h"
+#include "controllers/RyujinStream.h"
+#include "sensors/HostSensors.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -386,6 +388,7 @@ int RunLcdTest() {
     };
     RyujinLCDController lcd;
     lcd.Detect();
+    lcd.SetTextOutput(true);  // the test always shows the text page
     if (lcd.IsSimulated()) {
         report << "No Ryujin II / III cooler found (0B05:1988, 1B51, 1AA2, 1ADA, 1ADE, 1BCB).\n";
         return finish(3);
@@ -414,12 +417,99 @@ int RunLcdTest() {
     } else {
         report << "No sensor reply (another program may be talking to the cooler)\n";
     }
+    report << "CPU: " << (st.host.cpuC ? std::to_string(*st.host.cpuC) + " C (" + st.host.cpuFrom + ")" : "none")
+           << "\nGPU: " << (st.host.gpuC ? std::to_string(*st.host.gpuC) + " C (" + st.host.gpuFrom + ")" : "none")
+           << "\nAIDA64 shared memory: " << (st.host.aidaOk ? "found, " + std::to_string(st.host.aida.size()) + " sensors" : "not found")
+           << "\n";
+    if (!st.host.notes.empty()) report << "Notes: " << st.host.notes << "\n";
     report << "LCD updates sent: " << st.updates << "\n";
     if (!st.lastError.empty()) report << "Last error: " << st.lastError << "\n";
     report << "Lines:";
     for (const auto& l : st.lines) report << " [" << l.label << " " << l.value << "]";
     report << "\n";
-    return finish(st.updates >= 3 && st.haveCooler ? 0 : 1);
+    return finish(st.updates >= 3 ? 0 : 1);
+}
+
+// Ryujin picture-stream test: ~15 s of a test picture (theme gradient, live
+// CPU / GPU temperatures, red/green/blue bars, frame counter) at 5 fps over
+// the screen's WinUSB interface, then back to the ROG animation. Stores
+// nothing on the cooler; never touches pump or fans. The screen must be free
+// (AIDA64's ROG AIO LCD output off). 0: frames sent, 3: not found, 1: failed.
+int RunLcdStreamTest() {
+    std::ostringstream report;
+    auto finish = [&](int rc) {
+        report << (rc == 0 ? "RESULT: SENT (check the screen)\n" : (rc == 3 ? "RESULT: NOT FOUND\n" : "RESULT: FAIL\n"));
+        std::cout << report.str();
+        const std::string path = Config::PathFor("lcd-stream-test.txt");
+        if (!path.empty()) {
+            std::ofstream out(path);
+            out << report.str();
+            std::cout << "Report: " << path << "\n";
+        }
+        return rc;
+    };
+    const RyujinII::Model* model = nullptr;
+    std::string hidPath;
+    for (const auto& m : RyujinII::Models()) {
+        hidPath = FindHidPath(RyujinII::kVid, m.pid, RyujinII::kInterface, 0, 0);
+        if (!hidPath.empty()) {
+            model = &m;
+            break;
+        }
+    }
+    if (!model) {
+        report << "No Ryujin II / III cooler found.\n";
+        return finish(3);
+    }
+    report << "Model: " << model->name << "\n";
+    std::string error;
+    auto bulk = OpenRyujinBulk(RyujinII::kVid, model->pid, error);
+    if (!bulk) {
+        report << "Picture interface: " << error << "\n";
+        return finish(1);
+    }
+    auto hid = OpenHidTransport(hidPath);
+    if (!hid) {
+        report << "Could not open the cooler's control interface.\n";
+        return finish(1);
+    }
+    auto sensors = HostSensors::Open();
+    HostReadings host = sensors->Read();
+    report << "CPU: " << (host.cpuC ? std::to_string(*host.cpuC) + " C (" + host.cpuFrom + ")" : "none")
+           << "\nGPU: " << (host.gpuC ? std::to_string(*host.gpuC) + " C (" + host.gpuFrom + ")" : "none") << "\n";
+    if (!host.notes.empty()) report << "Notes: " << host.notes << "\n";
+
+    RyujinStream stream(std::move(hid), std::move(bulk));
+    std::string log;
+    const bool started = stream.Start(log);
+    report << "Live mode: " << (started ? "sent" : "FAILED") << "\n" << log;
+    if (!started) return finish(1);
+
+    // ~12 s at 5 fps. The first 3 frames and any failure are traced.
+    int sent = 0, failed = 0;
+    std::string trace;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int frame = 1; frame <= 60; ++frame) {
+        if (frame % 5 == 0) host = sensors->Read();
+        std::this_thread::sleep_until(t0 + std::chrono::milliseconds(200 * (frame - 1)));
+        std::string one;
+        if (stream.SendFrame(TestCard(host.cpuC, host.gpuC, frame).Bgr(), {}, &one)) {
+            ++sent;
+            if (frame <= 3) trace += "Frame " + std::to_string(frame) + ":\n" + one;
+        } else {
+            trace += "Frame " + std::to_string(frame) + " FAILED:\n" + one;
+            if (++failed >= 3) break;
+        }
+        if (frame % 20 == 0) std::cout << "  " << sent << " frames sent" << std::endl;
+    }
+    report << trace;
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    report << "Frames sent: " << sent << ", failed: " << failed << ", bulk writes: " << stream.Chunks() << ", "
+           << ms << " ms\n";
+    log.clear();
+    const bool back = stream.Stop(log);
+    report << "Back to ROG animation: " << (back ? "sent" : "FAILED") << "\n" << log;
+    return finish(sent >= 50 ? 0 : 1);
 }
 
 // Only one background instance at a time (Windows: named mutex). Returns
@@ -480,6 +570,7 @@ int main(int argc, char** argv) {
     bool ramScan = false;
     bool ramTest = false;
     bool lcdTest = false;
+    bool lcdStreamTest = false;
 #ifdef CLOSEDRGB_BACKGROUND_EXE
     bool background = true;  // ClosedRGB_Background.exe: no console, always background
 #else
@@ -547,6 +638,23 @@ int main(int argc, char** argv) {
             ramTest = true;
         } else if (arg == "--lcd-test") {
             lcdTest = true;
+        } else if (arg == "--lcd-stream-test") {
+            lcdStreamTest = true;
+        } else if (arg == "--lcd-mode") {
+            const std::string mode = i + 1 < argc ? Lower(argv[i + 1]) : "";
+            if (mode != "text" && mode != "off") {
+                std::cerr << "--lcd-mode needs text or off\n";
+                return 2;
+            }
+            std::ofstream out(Config::PathFor("ryujin-lcd.txt"));
+            out << mode << "\n";
+            if (!out) {
+                std::cerr << "Could not save the Ryujin screen setting\n";
+                return 1;
+            }
+            std::cout << "Ryujin screen: " << (mode == "text" ? "ClosedRGB text page" : "left to other programs")
+                      << " (takes effect when ClosedRGB restarts)\n";
+            return 0;
         } else if (arg == "--help" || arg == "-h") {
             std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--background]\n"
                       << "                     [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B[,...][:sec]\n"
@@ -569,8 +677,12 @@ int main(int argc, char** argv) {
                       << "  --ram-test light the RAM sticks red, green, blue, white, then a per-LED\n"
                       << "             pattern, then hand them back to their own effect (Administrator)\n"
                       << "             (with --live it also drives the Commander Core XT)\n"
-                      << "  --lcd-test show the Ryujin's liquid temp and pump/fan speeds on its LCD\n"
-                      << "             (built-in text mode) for ~12 s; never touches pump or fan speed\n"
+                      << "  --lcd-test show CPU/GPU temperature and the cooler's readings on the Ryujin\n"
+                      << "             LCD (built-in text mode) for ~12 s; never touches pump or fan speed\n"
+                      << "  --lcd-stream-test  send a test picture to the Ryujin screen for ~15 s (live\n"
+                      << "             picture mode; needs AIDA64's ROG AIO LCD output off); stores nothing\n"
+                      << "  --lcd-mode text|off  let ClosedRGB show its text page on the Ryujin at\n"
+                      << "             startup, or leave the screen to other programs (default: off)\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();
             return 0;
@@ -621,6 +733,7 @@ int main(int argc, char** argv) {
     if (ramScan) return RunRamScan();
     if (ramTest) return RunRamTest();
     if (lcdTest) return RunLcdTest();
+    if (lcdStreamTest) return RunLcdStreamTest();
 
     if (background && !selfTest) return RunBackground();
 

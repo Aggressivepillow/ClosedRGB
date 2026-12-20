@@ -8,6 +8,8 @@
 #include "HardwareOutput.h"
 #include "controllers/RyujinIIProtocol.h"
 #include "controllers/RyujinLCDController.h"
+#include "controllers/RyujinStream.h"
+#include "sensors/HostSensors.h"
 
 namespace R = RyujinII;
 
@@ -17,6 +19,7 @@ struct FakeRyujinState {
     std::vector<std::vector<uint8_t>> queued;  // replies waiting to be read
     bool failWrites = false;
     bool foreignReplyFirst = false;  // simulate Armoury Crate's reply sneaking in
+    bool silentStream = false;       // no answer to the stream announcement
     int opens = 0;
 };
 
@@ -39,6 +42,8 @@ public:
             const char fw[] = "AURJ1-S750-0104";
             for (size_t i = 0; i + 1 < sizeof(fw); ++i) r[3 + i] = static_cast<uint8_t>(fw[i]);
             st_->queued.push_back(r);
+        } else if (f[1] == R::kStreamTransfer && !st_->silentStream) {
+            st_->queued.push_back(Reply(f[1]));
         } else if (f[1] == R::kGetCooler) {
             auto r = Reply(f[1]);
             r[3] = 31; r[4] = 5;                // 31.5 C
@@ -67,11 +72,24 @@ struct LiveOutput {
     ~LiveOutput() { HardwareOutput::SetEnabled(false); }
 };
 
+class FakeSensors : public HostSensors {
+public:
+    HostReadings Read() override {
+        HostReadings r;
+        r.cpuC = 45.0f;
+        r.cpuFrom = "fake";
+        r.gpuC = 51.5f;
+        return r;
+    }
+};
+
 std::unique_ptr<RyujinLCDController> MakeLcd(std::shared_ptr<FakeRyujinState> st) {
-    return std::make_unique<RyujinLCDController>([st]() -> std::unique_ptr<HidTransport> {
+    auto lcd = std::make_unique<RyujinLCDController>([st]() -> std::unique_ptr<HidTransport> {
         ++st->opens;
         return std::make_unique<FakeRyujin>(st);
     });
+    lcd->SetHostSensors(std::make_shared<FakeSensors>());
+    return lcd;
 }
 }  // namespace
 
@@ -88,8 +106,20 @@ TEST(RyujinIIProtocol, OnlyLcdAndReadCommandsAreAllowed) {
         EXPECT_FALSE(R::AllowedFrame(f)) << cmd;
     }
     auto otherMode = R::BuildMonitorMode();
-    otherMode[2] = 0x20;  // live streaming mode
+    otherMode[2] = 0x10;  // play a stored GIF
     EXPECT_FALSE(R::AllowedFrame(otherMode));
+    // Live picture stream: only mode 20 / 14 with zero arguments, and 7F 03
+    // with exactly one 320x240 BGR frame. Never 7F 02 (file upload).
+    EXPECT_TRUE(R::AllowedFrame(R::BuildLiveStreamMode()));
+    EXPECT_TRUE(R::AllowedFrame(R::BuildDefaultAnimation()));
+    EXPECT_TRUE(R::AllowedFrame(R::BuildStreamStart()));
+    EXPECT_FALSE(R::AllowedFrame(R::BuildStreamStart(1000)));
+    auto upload = R::BuildStreamStart();
+    upload[2] = 0x02;
+    EXPECT_FALSE(R::AllowedFrame(upload));
+    auto liveArgs = R::BuildLiveStreamMode();
+    liveArgs[3] = 1;
+    EXPECT_FALSE(R::AllowedFrame(liveArgs));
     auto shortFrame = R::BuildRead(0x99);
     shortFrame.resize(10);
     EXPECT_FALSE(R::AllowedFrame(shortFrame));
@@ -147,15 +177,19 @@ TEST(RyujinLCD, LiveSetsTextModeThenRefreshesOnlyLines) {
     EXPECT_EQ(status.firmware, "AURJ1-S750-0104");
     ASSERT_TRUE(status.haveCooler);
     EXPECT_EQ(status.cooler.pumpRpm, 2640);
-    ASSERT_EQ(status.lines.size(), 3u);
-    EXPECT_EQ(status.lines[0].value, R::FormatTemp(31.5f));
+    ASSERT_EQ(status.lines.size(), 4u);
+    EXPECT_EQ(status.lines[0].label, "CPU");
+    EXPECT_EQ(status.lines[0].value, R::FormatTemp(45.0f));
+    EXPECT_EQ(status.lines[1].value, R::FormatTemp(51.5f));
+    EXPECT_EQ(status.lines[2].value, R::FormatTemp(31.5f));
+    EXPECT_EQ(status.lines[3].value, R::FormatRpm(2640));
 
     std::vector<uint8_t> cmds;
     for (const auto& f : st->sent) {
         EXPECT_TRUE(R::AllowedFrame(f));
         cmds.push_back(f[1]);
     }
-    const std::vector<uint8_t> expected = {0x82, 0x99, 0x53, 0x53, 0x53, 0x52, 0x51};
+    const std::vector<uint8_t> expected = {0x82, 0x99, 0x53, 0x53, 0x53, 0x53, 0x52, 0x51};
     EXPECT_EQ(cmds, expected);
 
     // Next refresh (forced by waiting out the interval): read + lines only.
@@ -164,7 +198,17 @@ TEST(RyujinLCD, LiveSetsTextModeThenRefreshesOnlyLines) {
     lcd->Tick();
     cmds.clear();
     for (const auto& f : st->sent) cmds.push_back(f[1]);
-    EXPECT_EQ(cmds, (std::vector<uint8_t>{0x99, 0x53, 0x53, 0x53}));
+    EXPECT_EQ(cmds, (std::vector<uint8_t>{0x99, 0x53, 0x53, 0x53, 0x53}));
+}
+
+TEST(RyujinLCD, TextOutputOffSendsNothing) {
+    LiveOutput on(true);
+    auto st = std::make_shared<FakeRyujinState>();
+    auto lcd = MakeLcd(st);
+    lcd->SetTextOutput(false);
+    lcd->Tick();
+    EXPECT_EQ(st->opens, 0);
+    EXPECT_TRUE(st->sent.empty());
 }
 
 TEST(RyujinLCD, WriteFailureClosesAndRetriesLater) {
@@ -180,9 +224,20 @@ TEST(RyujinLCD, WriteFailureClosesAndRetriesLater) {
 }
 
 TEST(RyujinLCD, LinesShowNAWithoutReadings) {
-    const auto lines = RyujinLCDController::BuildLines({}, false);
+    const auto lines = RyujinLCDController::BuildLines(R::Gen::III, {}, false, {});
     ASSERT_EQ(lines.size(), 3u);
+    EXPECT_EQ(lines[0].label, "CPU");
     EXPECT_EQ(lines[0].value, std::string("N/A") + R::kUnitCelsius);
+    EXPECT_EQ(lines[2].label, "Fan");
+    EXPECT_EQ(lines[2].value, std::string("N/A") + R::kUnitRpm);
+    HostReadings host;
+    host.gpuC = 60.0f;
+    R::Cooler wb;
+    wb.pumpFanRpm = 5460;  // Ryujin III WB: only its fan reads non-zero
+    const auto ok = RyujinLCDController::BuildLines(R::Gen::III, wb, true, host);
+    EXPECT_EQ(ok[1].value, R::FormatTemp(60.0f));
+    EXPECT_EQ(ok[2].value, R::FormatRpm(5460));
+    EXPECT_EQ(RyujinLCDController::BuildLines(R::Gen::II, wb, true, host).size(), 4u);
 }
 
 TEST(RyujinIIIProtocol, FramesMatchRyujinIIILcdLinux) {
@@ -228,6 +283,7 @@ TEST(RyujinLCD, RyujinIIISendsBeginLinesCommitModeThenLinesOnly) {
             return std::make_unique<FakeRyujin>(st);
         },
         R::Gen::III);
+    lcd.SetHostSensors(std::make_shared<FakeSensors>());
     lcd.Tick();
     EXPECT_TRUE(lcd.GetHwStatus().live) << lcd.GetHwStatus().lastError;
     std::vector<std::pair<uint8_t, uint8_t>> cmds;
@@ -246,4 +302,138 @@ TEST(RyujinLCD, RyujinIIISendsBeginLinesCommitModeThenLinesOnly) {
     std::vector<uint8_t> next;
     for (const auto& f : st->sent) next.push_back(f[1]);
     EXPECT_EQ(next, (std::vector<uint8_t>{0x99, 0x53, 0x53, 0x53}));
+}
+
+// --- Picture stream -------------------------------------------------------
+
+namespace {
+struct FakeBulkState {
+    std::vector<size_t> writes;
+    bool fail = false;
+};
+class FakeBulk : public BulkOut {
+public:
+    explicit FakeBulk(std::shared_ptr<FakeBulkState> st) : st_(std::move(st)) {}
+    bool Write(const uint8_t*, size_t n) override {
+        if (st_->fail) return false;
+        st_->writes.push_back(n);
+        return true;
+    }
+
+private:
+    std::shared_ptr<FakeBulkState> st_;
+};
+}  // namespace
+
+TEST(RyujinStream, AnnouncesEachFrameAndSendsExactChunks) {
+    auto hidSt = std::make_shared<FakeRyujinState>();
+    auto bulkSt = std::make_shared<FakeBulkState>();
+    RyujinStream stream(std::make_unique<FakeRyujin>(hidSt), std::make_unique<FakeBulk>(bulkSt));
+    std::string log;
+    ASSERT_TRUE(stream.Start(log));
+    EXPECT_NE(log.find("no reply"), std::string::npos);
+    const auto frame = TestCard(45.0f, std::nullopt, 1).Bgr();
+    ASSERT_EQ(frame.size(), R::kStreamFrameBytes);
+    ASSERT_TRUE(stream.SendFrame(frame));
+    ASSERT_TRUE(stream.SendFrame(frame));
+    // 56 x 4096 + 1024 per frame.
+    ASSERT_EQ(bulkSt->writes.size(), 2u * 57u);
+    EXPECT_EQ(bulkSt->writes[0], 4096u);
+    EXPECT_EQ(bulkSt->writes[56], 1024u);
+    stream.Stop(log);
+    std::vector<std::pair<uint8_t, uint8_t>> cmds;
+    for (const auto& f : hidSt->sent) {
+        EXPECT_TRUE(R::AllowedFrame(f));
+        cmds.push_back({f[1], f[2]});
+    }
+    const std::vector<std::pair<uint8_t, uint8_t>> expected = {{0x51, 0x20}, {0x7F, 0x03}, {0x7F, 0x03}, {0x51, 0x14}};
+    EXPECT_EQ(cmds, expected);
+    // 230400 = 0x038400, little-endian at bytes 3..6.
+    EXPECT_EQ(hidSt->sent[1][3], 0x00);
+    EXPECT_EQ(hidSt->sent[1][4], 0x84);
+    EXPECT_EQ(hidSt->sent[1][5], 0x03);
+    EXPECT_EQ(hidSt->sent[1][6], 0x00);
+}
+
+TEST(RyujinStream, RefusesWrongSizeAndReportsBulkFailure) {
+    auto hidSt = std::make_shared<FakeRyujinState>();
+    auto bulkSt = std::make_shared<FakeBulkState>();
+    RyujinStream stream(std::make_unique<FakeRyujin>(hidSt), std::make_unique<FakeBulk>(bulkSt));
+    EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(1000)));
+    EXPECT_TRUE(hidSt->sent.empty());
+    bulkSt->fail = true;
+    std::string trace;
+    hidSt->silentStream = true;  // no EC 7F answer: no bulk data is sent
+    EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {true, 0}, &trace));
+    EXPECT_TRUE(bulkSt->writes.empty());
+    EXPECT_NE(trace.find("no answer"), std::string::npos) << trace;
+    hidSt->silentStream = false;
+    trace.clear();
+    EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {true, 0}, &trace));
+    EXPECT_NE(trace.find("chunk 0 failed"), std::string::npos) << trace;
+    bulkSt->fail = false;
+    trace.clear();
+    EXPECT_TRUE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {false, 10}, &trace));
+    EXPECT_NE(trace.find("frame complete"), std::string::npos) << trace;
+}
+
+TEST(RyujinStream, CanvasDrawsTextAndSwapsToBgr) {
+    Canvas c;
+    c.Fill(0, 0, 1, 1, 10, 20, 30);
+    const auto bgr = c.Bgr();
+    EXPECT_EQ(bgr[0], 30);
+    EXPECT_EQ(bgr[1], 20);
+    EXPECT_EQ(bgr[2], 10);
+    c.Text(10, 10, "1", 1, 255, 255, 255);
+    // '1' row 0 = 0x04: only column 2 lit.
+    auto px = [&](int x, int y) { return c.Rgb()[(static_cast<size_t>(y) * Canvas::W + x) * 3]; };
+    EXPECT_EQ(px(12, 10), 255);
+    EXPECT_EQ(px(11, 10), 0);
+    EXPECT_EQ(Canvas::TextWidth("AB", 2), 22);
+    c.Fill(-5, -5, 1000, 1000, 1, 2, 3);  // clipped, no crash
+    // Test card: red / green / blue bars in RGB order.
+    const auto card = TestCard(std::nullopt, std::nullopt, 7);
+    auto at = [&](int x, int y, int k) { return card.Rgb()[(static_cast<size_t>(y) * Canvas::W + x) * 3 + k]; };
+    EXPECT_EQ(at(5, 205, 0), 255);
+    EXPECT_EQ(at(110, 205, 1), 255);
+    EXPECT_EQ(at(315, 205, 2), 255);
+}
+
+// --- PC temperatures --------------------------------------------------------
+
+TEST(HostSensors, ParsesAida64SharedMemory) {
+    const std::string xml =
+        "<sys><id>SDATE</id><label>Date</label><value>20/12/2026</value></sys>"
+        "<temp><id>TMOBO</id><label>Motherboard</label><value>33</value></temp>"
+        "<temp><id>TCPU</id><label>CPU</label><value>41</value></temp>"
+        "<temp><id>TCPUDIO</id><label>CPU Diode</label><value>47.5</value></temp>"
+        "<temp><id>TGPU1</id><label>GPU1</label><value>38</value></temp>"
+        "<temp><id>TGPU1HOT</id><label>GPU1 Hotspot</label><value>90</value></temp>"
+        "<temp><id>TGPU2DIO</id><label>GPU2 Diode</label><value>55</value></temp>"
+        "<fan><id>FCPU</id><label>CPU</label><value>1800</value></fan>";
+    const auto s = Aida64::Parse(xml);
+    ASSERT_EQ(s.size(), 8u);
+    EXPECT_EQ(s[0].kind, "sys");
+    EXPECT_EQ(s[0].value, "20/12/2026");
+    EXPECT_EQ(s[7].kind, "fan");
+    float c = 0;
+    std::string from;
+    ASSERT_TRUE(Aida64::PickCpuTemp(s, c, from));
+    EXPECT_FLOAT_EQ(c, 47.5f);
+    EXPECT_EQ(from, "AIDA64 TCPUDIO");
+    ASSERT_TRUE(Aida64::PickGpuTemp(s, c, from));  // hottest GPU, hotspot skipped
+    EXPECT_FLOAT_EQ(c, 55.0f);
+    EXPECT_EQ(from, "AIDA64 TGPU2DIO");
+    EXPECT_TRUE(Aida64::Parse("").empty());
+    EXPECT_TRUE(Aida64::Parse("<temp><id>X</id>").empty());  // truncated
+    EXPECT_FALSE(Aida64::PickCpuTemp({}, c, from));
+}
+
+TEST(HostSensors, DecodesAmdTctlLikeK10temp) {
+    // 50.0 C: 400 eighths in bits 31:21.
+    EXPECT_FLOAT_EQ(AmdTctl::Decode(400u << 21), 50.0f);
+    // Range select (bit 19): offset by 49.
+    EXPECT_FLOAT_EQ(AmdTctl::Decode((800u << 21) | (1u << 19)), 51.0f);
+    EXPECT_FLOAT_EQ(AmdTctl::Decode((800u << 21) | (3u << 16)), 51.0f);
+    EXPECT_FLOAT_EQ(AmdTctl::Decode((361u << 21) | (1u << 16)), 45.125f);
 }

@@ -84,6 +84,10 @@ if(CLOSEDRGB_HAVE_HIDAPI)
     target_link_libraries(ClosedRGB_Core PUBLIC hidapi::hidapi)
     target_compile_definitions(ClosedRGB_Core PUBLIC HAVE_HIDAPI)
 endif()
+if(WIN32)
+    # Ryujin picture stream (WinUSB bulk endpoint).
+    target_link_libraries(ClosedRGB_Core PUBLIC winusb setupapi)
+endif()
 if(MSVC)
     target_compile_options(ClosedRGB_Core PRIVATE /W4 /utf-8)
     target_compile_definitions(ClosedRGB_Core PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -97,12 +101,16 @@ endif()
 add_executable(ClosedRGB_CLI src/main.cpp)
 target_link_libraries(ClosedRGB_CLI PRIVATE ClosedRGB_Core)
 if(WIN32)
-    # PawnIO's signed AMD SMBus module (LGPL-2.1, PawnIO.Modules 0.2.11, via
-    # OpenRGB), used by --ram-scan. Loaded from next to the exe.
+    # PawnIO's signed modules (LGPL-2.1), loaded from next to the exe:
+    # SmbusPIIX4.bin (PawnIO.Modules 0.2.11, via OpenRGB) for the RAM, and
+    # AMDFamily17.bin (via LibreHardwareMonitorLib) for the CPU temperature.
     add_custom_command(TARGET ClosedRGB_CLI POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/PawnIO/SmbusPIIX4.bin
-            $<TARGET_FILE_DIR:ClosedRGB_CLI>/SmbusPIIX4.bin)
+            $<TARGET_FILE_DIR:ClosedRGB_CLI>/SmbusPIIX4.bin
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/PawnIO/AMDFamily17.bin
+            $<TARGET_FILE_DIR:ClosedRGB_CLI>/AMDFamily17.bin)
 endif()
 
 # Windows: the same program without a console window, always in background
@@ -115,7 +123,10 @@ if(WIN32)
     add_custom_command(TARGET ClosedRGB_Background POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/PawnIO/SmbusPIIX4.bin
-            $<TARGET_FILE_DIR:ClosedRGB_Background>/SmbusPIIX4.bin)
+            $<TARGET_FILE_DIR:ClosedRGB_Background>/SmbusPIIX4.bin
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/PawnIO/AMDFamily17.bin
+            $<TARGET_FILE_DIR:ClosedRGB_Background>/AMDFamily17.bin)
     if(MSVC)
         target_link_options(ClosedRGB_Background PRIVATE /ENTRY:mainCRTStartup)
     endif()
