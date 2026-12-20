@@ -27,6 +27,8 @@
 #include "AudioReactive.h"
 #include "StatMapping.h"
 #include "Platform.h"
+#include "HardwareOutput.h"
+#include "controllers/CorsairCommanderCoreXT.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -130,8 +132,6 @@ int main(int, char**) {
     auto rogVariants = ScreenLayoutManager::GetROGVariants();
     int currentROGVariant = 0;
 
-    CorsairFanStub fanStub;
-    int fanSpeed = 50;
 
     int positionIndex = 0;
     const char* positions[] = {"Front", "Rear", "Left", "Right", "Top", "Bottom", "Center"};
@@ -247,6 +247,15 @@ int main(int, char**) {
             manager.SetAllReverse(globalReverse);
         }
         ImGui::Checkbox("Auto-update effects", &autoUpdateEffects);
+        bool liveOutput = HardwareOutput::Enabled();
+        if (ImGui::Checkbox("Send to hardware", &liveOutput)) {
+            HardwareOutput::SetEnabled(liveOutput);
+            LOG_INFO("Hardware output " << (liveOutput ? "ON" : "OFF (dry run)"));
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Off: devices are detected but nothing is sent.\n"
+                              "On: lighting is sent to supported devices (Commander Core XT).");
+        }
 
         ImGui::Spacing();
         ImGui::Text("Sync & Reactive");
@@ -345,9 +354,32 @@ int main(int, char**) {
             ImGui::Separator();
             ImGui::Text("Selected: %s", devices[selected]->GetName().c_str());
 
-            if (devices[selected]->GetName().find("Corsair") != std::string::npos) {
-                if (ImGui::SliderInt("Fan Speed", &fanSpeed, 0, 100)) {
-                    fanStub.SetSpeed(fanSpeed);
+            if (auto* corsair = dynamic_cast<CorsairCommanderCoreXT*>(devices[selected].get())) {
+                auto st = corsair->GetStatus();
+                if (corsair->IsSimulated()) {
+                    ImGui::TextDisabled("Simulated (built without hidapi)");
+                } else if (st.safetyTripped) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                                       "Safety stop: a fan stopped. Device is back in hardware mode.");
+                } else if (!st.live) {
+                    ImGui::TextDisabled("%s", HardwareOutput::Enabled() ? "Connecting..."
+                                                                  : "Not live (turn on \"Send to hardware\")");
+                } else {
+                    ImGui::Text("Live, firmware %s", st.firmware.c_str());
+                }
+                for (size_t i = 0; i < st.fanRpm.size(); ++i) {
+                    bool conn = i < st.fanConnected.size() ? st.fanConnected[i] : true;
+                    if (conn) ImGui::Text("Fan %d: %d RPM", static_cast<int>(i + 1), st.fanRpm[i]);
+                }
+                for (size_t i = 0; i < st.probeTempsC.size(); ++i) {
+                    if (st.probeTempsC[i] == st.probeTempsC[i]) {  // not NaN
+                        ImGui::Text("Probe %d: %.1f C", static_cast<int>(i + 1), st.probeTempsC[i]);
+                    }
+                }
+                if (!st.lastError.empty()) ImGui::TextDisabled("Last error: %s", st.lastError.c_str());
+                if (st.live) {
+                    ImGui::TextDisabled("%s", st.fansAtMax ? "All fan ports: fixed 100% (saved on device)"
+                                                     : "Fan ports: not confirmed at 100%");
                 }
             }
 

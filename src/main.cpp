@@ -9,6 +9,9 @@
 #include "Effect.h"
 #include "Logger.h"
 #include "Platform.h"
+#include "SelfTest.h"
+#include "HardwareOutput.h"
+#include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/RyujinLCDController.h"
 
 namespace {
@@ -29,6 +32,7 @@ void PrintHelp() {
     std::cout << "  save                              - Save current colors as defaults\n";
     std::cout << "  load                              - Load and apply saved defaults\n";
     std::cout << "  detect                            - Rescan devices\n";
+    std::cout << "  status                            - Commander Core XT fans / probe readouts\n";
     std::cout << "  help                              - Show this help\n";
     std::cout << "  quit / exit                       - Exit\n";
     std::cout << "Settings folder: " << Platform::GetConfigDir() << "\n\n";
@@ -166,12 +170,21 @@ void CmdProfile(DeviceManager& manager, const std::vector<std::string>& t) {
 } // namespace
 
 int main(int argc, char** argv) {
+    bool selfTest = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--verbose" || arg == "-v") {
             LogBuffer::SetMinLevel(LogLevel::Debug);
+        } else if (arg == "--live") {
+            HardwareOutput::SetEnabled(true);
+        } else if (arg == "--selftest") {
+            selfTest = true;
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: ClosedRGB_CLI [--verbose]\n";
+            std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest]\n"
+                      << "  --live     send lighting to supported hardware (default: dry run)\n"
+                      << "  --selftest run automated checks and print a PASS/FAIL report\n"
+                      << "             (with --live it also drives the Commander Core XT)\n"
+                      << "  --verbose  show debug log lines\n";
             PrintHelp();
             return 0;
         } else {
@@ -181,7 +194,18 @@ int main(int argc, char** argv) {
     }
 
     Platform::Initialize();
-    LOG_INFO("ClosedRGB starting...");
+
+    if (selfTest) {
+        // --live here means "drive hardware during the test"; the test turns
+        // hardware output on and off itself.
+        const bool live = HardwareOutput::Enabled();
+        HardwareOutput::SetEnabled(false);
+        return RunSelfTest(live, std::cout, Config::PathFor("selftest-report.txt"));
+    }
+
+    LOG_INFO("ClosedRGB starting..." << (HardwareOutput::Enabled()
+                                          ? " Hardware output ON."
+                                          : " Dry run (use --live to send to hardware)."));
 
     DeviceManager manager;
     manager.DetectDevices();
@@ -225,6 +249,31 @@ int main(int argc, char** argv) {
                                  << " bytes; not sent, LCD protocol not implemented)");
                     }
                 }
+            }
+            else if (cmd == "status") {
+                bool any = false;
+                for (const auto& d : manager.GetDevices()) {
+                    if (auto* c = dynamic_cast<CorsairCommanderCoreXT*>(d.get())) {
+                        any = true;
+                        auto st = c->GetStatus();
+                        std::cout << c->GetName() << ": "
+                                  << (c->IsSimulated() ? "simulated"
+                                      : st.safetyTripped ? "SAFETY STOP (hardware mode)"
+                                      : st.live ? "live " + st.firmware +
+                                                      (st.fansAtMax ? ", fans fixed 100%" : "")
+                                      : "not live") << "\n";
+                        for (size_t i = 0; i < st.fanRpm.size(); ++i) {
+                            std::cout << "  Fan " << (i + 1) << ": " << st.fanRpm[i] << " RPM\n";
+                        }
+                        for (size_t i = 0; i < st.probeTempsC.size(); ++i) {
+                            if (st.probeTempsC[i] == st.probeTempsC[i]) {
+                                std::cout << "  Probe " << (i + 1) << ": " << st.probeTempsC[i] << " C\n";
+                            }
+                        }
+                        if (!st.lastError.empty()) std::cout << "  Last error: " << st.lastError << "\n";
+                    }
+                }
+                if (!any) std::cout << "No Commander Core XT detected.\n";
             }
             else if (cmd == "effect") CmdEffect(manager, t);
             else if (cmd == "profile") CmdProfile(manager, t);

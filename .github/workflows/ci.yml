@@ -48,3 +48,48 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: CLI self-test (dry run)
+        shell: bash
+        env:
+          CLOSEDRGB_CONFIG_DIR: ${{ runner.temp }}/closedrgb
+        run: |
+          if [ -x build/ClosedRGB_CLI ]; then cli=build/ClosedRGB_CLI; else cli=build/Release/ClosedRGB_CLI.exe; fi
+          "$cli" --selftest
+          printf 'list\neffect Color Cycle\neffect 9 x\ncolor 300 1 1\nhex zzz\nprofile save ../x\nprofile save CI Test\nprofile load CI Test\nstatus\nquit\n' | "$cli"
+
+  sanitizers:
+    name: Linux sanitizers (${{ matrix.sanitizer }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address-undefined, thread]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # TSan needs lower ASLR entropy on recent Ubuntu kernels.
+      - name: Lower ASLR entropy for ThreadSanitizer
+        if: matrix.sanitizer == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Configure
+        run: |
+          if [ "${{ matrix.sanitizer }}" = "thread" ]; then
+            flags="-fsanitize=thread"
+          else
+            flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+          fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_GUI=OFF \
+            -DCMAKE_CXX_FLAGS="$flags -g -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="$flags"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          TSAN_OPTIONS: halt_on_error=1
+        run: ctest --test-dir build --output-on-failure
