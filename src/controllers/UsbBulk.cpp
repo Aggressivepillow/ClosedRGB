@@ -30,14 +30,29 @@ public:
         if (!data || size == 0 || size > 0x10000) return false;
         ULONG sent = 0;
         // Synchronous (no OVERLAPPED); the pipe timeout bounds it.
-        if (!WinUsb_WritePipe(usb_, kPipeOut, const_cast<PUCHAR>(data), static_cast<ULONG>(size), &sent, nullptr))
+        if (!WinUsb_WritePipe(usb_, kPipeOut, const_cast<PUCHAR>(data), static_cast<ULONG>(size), &sent, nullptr)) {
+            const DWORD e = GetLastError();
+            error_ = "WinUSB error " + std::to_string(e) +
+                     (e == ERROR_SEM_TIMEOUT ? " (timeout)" : e == ERROR_GEN_FAILURE ? " (endpoint stalled)" : "") +
+                     ", " + std::to_string(sent) + " of " + std::to_string(size) + " bytes";
             return false;
-        return sent == size;
+        }
+        if (sent != size) {
+            error_ = "short write: " + std::to_string(sent) + " of " + std::to_string(size) + " bytes";
+            return false;
+        }
+        return true;
+    }
+    std::string LastError() const override { return error_; }
+    void Reset() override {
+        WinUsb_AbortPipe(usb_, kPipeOut);
+        WinUsb_ResetPipe(usb_, kPipeOut);
     }
 
 private:
     HANDLE file_;
     WINUSB_INTERFACE_HANDLE usb_;
+    std::string error_;
 };
 
 std::wstring Lower(std::wstring s) {
@@ -79,7 +94,8 @@ std::unique_ptr<BulkOut> OpenRyujinBulk(uint16_t vid, uint16_t pid, std::string&
     if (file == INVALID_HANDLE_VALUE) {
         const DWORD e = GetLastError();
         error = e == ERROR_ACCESS_DENIED || e == ERROR_SHARING_VIOLATION
-                    ? "another program is using the screen (turn off AIDA64's ROG AIO LCD output)"
+                    ? "another program is using the screen (error " + std::to_string(e) +
+                          "; close AIDA64 / Armoury Crate's screen control)"
                     : "could not open the screen's picture interface (error " + std::to_string(e) + ")";
         return nullptr;
     }

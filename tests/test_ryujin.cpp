@@ -359,7 +359,13 @@ TEST(RyujinStream, RefusesWrongSizeAndReportsBulkFailure) {
     EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(1000)));
     EXPECT_TRUE(hidSt->sent.empty());
     bulkSt->fail = true;
-    EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes)));
+    std::string trace;
+    EXPECT_FALSE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {true, 0}, &trace));
+    EXPECT_NE(trace.find("chunk 0 failed"), std::string::npos) << trace;
+    bulkSt->fail = false;
+    trace.clear();
+    EXPECT_TRUE(stream.SendFrame(std::vector<uint8_t>(R::kStreamFrameBytes), {false, 10}, &trace));
+    EXPECT_NE(trace.find("frame complete"), std::string::npos) << trace;
 }
 
 TEST(RyujinStream, CanvasDrawsTextAndSwapsToBgr) {

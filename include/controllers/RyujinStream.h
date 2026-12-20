@@ -44,15 +44,24 @@ public:
 
     // Switch the screen to live-stream mode. `log` gets the replies.
     bool Start(std::string& log);
-    // Announce and send one BGR888 frame (exactly kStreamFrameBytes).
-    bool SendFrame(const std::vector<uint8_t>& bgr);
-    // Back to the ROG animation (stored on the cooler).
-    void Stop(std::string& log);
+    struct Options {
+        bool announce = true;   // EC 7F 03 <size> before the frame
+        int eventWaitMs = 0;    // after each chunk, wait this long for an EE event
+    };
+    // Send one BGR888 frame (exactly kStreamFrameBytes). With `trace`, notes
+    // replies, events and where a failure happened.
+    bool SendFrame(const std::vector<uint8_t>& bgr) { return SendFrame(bgr, Options{}, nullptr); }
+    bool SendFrame(const std::vector<uint8_t>& bgr, const Options& opt, std::string* trace);
+    // Back to the ROG animation (stored on the cooler). False if the cooler
+    // did not take the command.
+    bool Stop(std::string& log);
 
     int Chunks() const { return chunks_; }
 
 private:
-    bool SendHid(const std::vector<uint8_t>& frame, std::string* log);
+    bool SendHid(const std::vector<uint8_t>& frame, std::string* log, int replyMs = 300);
+    // Read pending input reports for up to `ms` and describe them.
+    std::string Drain(int ms, int maxReports = 4);
     std::unique_ptr<HidTransport> hid_;
     std::unique_ptr<BulkOut> bulk_;
     int chunks_ = 0;

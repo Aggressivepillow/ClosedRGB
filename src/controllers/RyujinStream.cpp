@@ -129,32 +129,75 @@ Canvas TestCard(std::optional<float> cpuC, std::optional<float> gpuC, int frame)
 RyujinStream::RyujinStream(std::unique_ptr<HidTransport> hid, std::unique_ptr<BulkOut> bulk)
     : hid_(std::move(hid)), bulk_(std::move(bulk)) {}
 
-bool RyujinStream::SendHid(const std::vector<uint8_t>& frame, std::string* log) {
-    if (!hid_ || !RyujinII::AllowedFrame(frame) || !hid_->Write(frame)) return false;
+bool RyujinStream::SendHid(const std::vector<uint8_t>& frame, std::string* log, int replyMs) {
+    if (!hid_ || !RyujinII::AllowedFrame(frame)) return false;
+    if (!hid_->Write(frame)) {
+        if (log) *log += RyujinII::Hex(frame, 8) + " -> HID write failed\n";
+        return false;
+    }
     if (log) {
         // Note any reply (the cooler may stop answering once streaming).
         std::vector<uint8_t> reply;
-        const int n = hid_->Read(reply, RyujinII::kReportSize, 300);
+        const int n = hid_->Read(reply, RyujinII::kReportSize, replyMs);
         *log += RyujinII::Hex(frame, 8) + " -> " + (n > 0 ? RyujinII::Hex(reply, 12) : std::string("(no reply)")) +
                 "\n";
     }
     return true;
 }
 
+std::string RyujinStream::Drain(int ms, int maxReports) {
+    std::string out;
+    std::vector<uint8_t> r;
+    for (int i = 0; i < maxReports; ++i) {
+        const int n = hid_ ? hid_->Read(r, RyujinII::kReportSize, i == 0 ? ms : 0) : -1;
+        if (n <= 0) break;
+        out += (out.empty() ? "" : " | ") + RyujinII::Hex(r, 8);
+    }
+    return out;
+}
+
 bool RyujinStream::Start(std::string& log) { return SendHid(RyujinII::BuildLiveStreamMode(), &log); }
 
-bool RyujinStream::SendFrame(const std::vector<uint8_t>& bgr) {
+bool RyujinStream::SendFrame(const std::vector<uint8_t>& bgr, const Options& opt, std::string* trace) {
     if (!bulk_ || bgr.size() != RyujinII::kStreamFrameBytes) return false;
-    if (!SendHid(RyujinII::BuildStreamStart(), nullptr)) return false;
+    if (opt.announce && !SendHid(RyujinII::BuildStreamStart(), trace, 150)) return false;
     // 4096-byte writes, the last one of exact length (230400 = 56 x 4096 + 1024).
-    for (size_t off = 0; off < bgr.size(); off += RyujinII::kBulkChunk) {
+    int events = 0;
+    std::string firstEvents;
+    for (size_t off = 0, chunk = 0; off < bgr.size(); off += RyujinII::kBulkChunk, ++chunk) {
         const size_t n = std::min(RyujinII::kBulkChunk, bgr.size() - off);
-        if (!bulk_->Write(bgr.data() + off, n)) return false;
+        if (!bulk_->Write(bgr.data() + off, n)) {
+            if (trace) {
+                *trace += "  chunk " + std::to_string(chunk) + " failed: " + bulk_->LastError();
+                const std::string ev = Drain(100, 6);
+                *trace += ev.empty() ? "\n" : "; events: " + ev + "\n";
+            }
+            bulk_->Reset();
+            return false;
+        }
         ++chunks_;
+        if (opt.eventWaitMs > 0) {
+            const std::string ev = Drain(opt.eventWaitMs, 1);
+            if (!ev.empty()) {
+                ++events;
+                if (firstEvents.size() < 120) firstEvents += (firstEvents.empty() ? "" : " | ") + ev;
+            }
+        }
+    }
+    if (trace) {
+        *trace += "  frame complete";
+        if (opt.eventWaitMs > 0) *trace += ", " + std::to_string(events) + " events: " + firstEvents;
+        const std::string ev = Drain(50, 4);
+        if (!ev.empty()) *trace += "; after: " + ev;
+        *trace += "\n";
     }
     return true;
 }
 
-void RyujinStream::Stop(std::string& log) {
-    if (!SendHid(RyujinII::BuildDefaultAnimation(), &log)) log += "could not send the ROG animation command\n";
+bool RyujinStream::Stop(std::string& log) {
+    if (SendHid(RyujinII::BuildDefaultAnimation(), &log)) return true;
+    // A half-sent frame can leave the cooler waiting for bulk data: clear the
+    // endpoint and try once more.
+    if (bulk_) bulk_->Reset();
+    return SendHid(RyujinII::BuildDefaultAnimation(), &log);
 }
