@@ -88,7 +88,9 @@ void CorsairCommanderCoreXT::EnsureSessionLocked() {
         LOG_ERROR("Commander Core XT: " << status_.lastError);
         return;
     }
-    auto session = std::make_unique<CommanderCoreXTSession>(std::move(transport));
+    // RGB LED port on, so lights chained there (the pump) get the colour too.
+    auto session = std::make_unique<CommanderCoreXTSession>(std::move(transport),
+                                                            CommanderCoreXT::kDefaultExternalLeds);
     if (!session->Open()) {
         safetyTripped_ = session->SafetyTripped();
         status_.lastError = session->LastError();

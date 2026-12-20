@@ -111,7 +111,23 @@ bool CommanderCoreXTSession::Open() {
         fans += (i ? ", " : "") + std::to_string(rpm_[i]);
     }
     LOG_INFO("Commander Core XT " << firmware_ << " in software mode. Fan RPM: " << fans);
+    LogLedCounts();
     return true;
+}
+
+void CommanderCoreXTSession::LogLedCounts() {
+    // Diagnostic only: which RGB ports report LEDs. Read-only.
+    const auto seq = CC::BuildReadSequence(CC::kEndpointLedCount);
+    std::vector<uint8_t> response;
+    if (!Exchange(seq[0]) || !Exchange(seq[1], &response) || !Exchange(seq[2])) {
+        lastError_.clear();  // not needed for lighting; don't report it
+        LOG_WARN("Commander Core XT: could not read the RGB port LED counts");
+        return;
+    }
+    std::string text;
+    for (int c : CC::ParseLedCounts(response)) text += (text.empty() ? "" : ", ") + std::to_string(c);
+    LOG_INFO("Commander Core XT RGB ports, LEDs detected: " << (text.empty() ? "none reported" : text)
+             << "; RGB LED port set to " << externalLeds_ << " LEDs");
 }
 
 bool CommanderCoreXTSession::EnsureAllFansAtMax() {

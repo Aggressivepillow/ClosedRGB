@@ -130,6 +130,18 @@ bool ExtractReadPayload(const std::vector<uint8_t>& response, const uint8_t data
     return true;
 }
 
+std::vector<int> ParseLedCounts(const std::vector<uint8_t>& response) {
+    std::vector<int> counts;
+    if (response.size() < 6) return counts;
+    const size_t n = response[5];
+    for (size_t i = 0; i < n && i < 16; ++i) {
+        const size_t lo = i * 4 + 8;
+        if (lo + 1 >= response.size()) break;
+        counts.push_back(response[lo] | (response[lo + 1] << 8));
+    }
+    return counts;
+}
+
 std::string ParseFirmware(const std::vector<uint8_t>& response) {
     if (response.size() < 6) return "";
     return "v" + std::to_string(response[3]) + "." + std::to_string(response[4]) + "." +

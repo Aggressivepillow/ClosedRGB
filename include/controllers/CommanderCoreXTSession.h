@@ -47,6 +47,7 @@ private:
     bool ReadEndpoint(const uint8_t endpoint[2], const uint8_t dataType[2],
                       std::vector<uint8_t>& payload);
     bool Fail(const std::string& message);
+    void LogLedCounts();
     bool EnsureAllFansAtMax();
 
     std::unique_ptr<HidTransport> transport_;

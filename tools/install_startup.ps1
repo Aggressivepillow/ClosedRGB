@@ -71,7 +71,7 @@ Stop-Background
 Write-Host ""
 Write-Host "Lighting:" -ForegroundColor Yellow
 Write-Host "  1) Theme: pump fades white -> purple -> turquoise (15 s loop);"
-Write-Host "     motherboard, fan and GPU lights slowly circle purple, white, turquoise at 60%"
+Write-Host "     motherboard, fan and GPU lights slowly circle purple, white, baby blue at 60%"
 Write-Host "  2) One colour for everything"
 $choice = Read-Host "Pick 1 or 2 (Enter = 1)"
 if ($choice -eq "2") {
@@ -85,7 +85,7 @@ if ($choice -eq "2") {
 } else {
     & $cli --device all --color "#8000FF" `
            --device commander --fade "#FFFFFF,#8000FF,#40E0D0:15" `
-           --device x870e --brightness 60 --spin "#8000FF,#FFFFFF,#40E0D0:15" `
+           --device x870e --brightness 60 --spin "#8000FF,#FFFFFF,#89CFF0:15" `
            --save
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not save the lighting." -ForegroundColor Red; exit 1 }
 }
