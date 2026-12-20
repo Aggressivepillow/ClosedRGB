@@ -88,6 +88,10 @@ std::string DescribeInterfaces(const std::vector<HidInterfaceInfo>& ifaces);
 std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& c, int ledCount,
                                                    const ByteOrder& order);
 
+// Same, with LED i set to pattern[i % pattern.size()]. Empty pattern = none.
+std::vector<std::vector<uint8_t>> BuildDirectPattern(uint8_t header, const std::vector<Color>& pattern,
+                                                     int ledCount, const ByteOrder& order);
+
 // R/G/B order for each of the six strips (OpenRGB dled[0..5]). Slots 0 and 1
 // come from the kCmdGetInfo reply ([44..47], [48..51]), slots 2-5 from the
 // kCmdGetCalibration reply ([4..7] .. [16..19]). A missing or invalid word

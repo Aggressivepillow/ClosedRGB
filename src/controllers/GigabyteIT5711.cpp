@@ -13,7 +13,8 @@ using namespace std::chrono_literals;
 namespace {
 constexpr auto kMinSendInterval = 33ms;  // ~30 updates per second at most
 constexpr auto kReopenDelay = 5s;        // after a failed open
-constexpr auto kTickInterval = 100ms;
+constexpr auto kTickInterval = 50ms;
+constexpr auto kEffectInterval = 1s;     // effect packets at most this often
 
 }
 
@@ -132,19 +133,31 @@ void GigabyteIT5711::CloseLocked() {
     // The board keeps showing the last colour; nothing needs restoring.
     transport_.reset();
     status_.live = false;
+    effectSent_ = false;
 }
 
-bool GigabyteIT5711::SendColorLocked(const Color& c) {
-    const auto& zones = Fusion2::LightingZones();
-    for (const auto& z : zones) {
-        if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, c))) return false;
-    }
-    if (!transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)))) return false;
+bool GigabyteIT5711::EffectDueLocked(const Color& first) const {
+    if (!effectSent_) return true;
+    return first != lastEffectColor_ && Clock::now() - lastEffectSend_ >= kEffectInterval;
+}
 
-    // Same colour as direct per-LED data, for strips left in direct mode.
+bool GigabyteIT5711::SendLocked(const std::vector<Color>& pattern) {
+    const auto& zones = Fusion2::LightingZones();
+    const Color& first = pattern.front();
+    if (EffectDueLocked(first)) {
+        for (const auto& z : zones) {
+            if (!transport_->SendFeature(Fusion2::BuildStaticEffect(z.ledIndex, first))) return false;
+        }
+        if (!transport_->SendFeature(Fusion2::BuildApply(Fusion2::ZoneMask(zones)))) return false;
+        effectSent_ = true;
+        lastEffectColor_ = first;
+        lastEffectSend_ = Clock::now();
+    }
+
+    // Same colours as direct per-LED data, for strips left in direct mode.
     for (const auto& z : zones) {
         const auto& order = order_[z.calSlot >= 0 && z.calSlot < 6 ? z.calSlot : 0];
-        for (const auto& p : Fusion2::BuildDirectColor(z.directHeader, c, z.directLeds, order)) {
+        for (const auto& p : Fusion2::BuildDirectPattern(z.directHeader, pattern, z.directLeds, order)) {
             if (!transport_->SendFeature(p)) return false;
         }
     }
@@ -165,11 +178,13 @@ void GigabyteIT5711::Tick() {
     }
     if (Clock::now() - lastSend_ < kMinSendInterval) return;
 
-    Color c;
+    std::vector<Color> c;
     {
         std::lock_guard<std::mutex> state(stateMutex_);
-        if (!havePending_ || !pendingDirty_) return;
+        if (!havePending_ || pending_.empty()) return;
         c = pending_;
+        // Nothing new, unless a throttled effect colour is still to send.
+        if (!pendingDirty_ && !(transport_ && EffectDueLocked(c.front()))) return;
     }
     if (!OpenLocked()) {
         PublishLocked();
@@ -177,13 +192,14 @@ void GigabyteIT5711::Tick() {
     }
 
     lastSend_ = Clock::now();
-    if (SendColorLocked(c)) {
+    if (SendLocked(c)) {
         {
             std::lock_guard<std::mutex> state(stateMutex_);
             if (pending_ == c) pendingDirty_ = false;  // a newer colour stays pending
         }
         status_.colorsSent += 1;
-        status_.lastColor = c.ToHex();
+        status_.lastColor.clear();
+        for (const auto& col : c) status_.lastColor += (status_.lastColor.empty() ? "" : " ") + col.ToHex();
     } else {
         status_.lastError = "write to the controller failed";
         LOG_ERROR("Gigabyte IT5711: " << status_.lastError << "; will reconnect");
@@ -209,17 +225,20 @@ void GigabyteIT5711::ThreadMain() {
 }
 
 void GigabyteIT5711::SetColor(uint8_t r, uint8_t g, uint8_t b) {
-    if (!connected_) return;
-    const Color c(r, g, b);
+    SetPattern({Color(r, g, b)});
+}
+
+void GigabyteIT5711::SetPattern(const std::vector<Color>& colors) {
+    if (!connected_ || colors.empty()) return;
     {
         std::lock_guard<std::mutex> state(stateMutex_);
-        if (havePending_ && pending_ == c) return;
-        pending_ = c;
+        if (havePending_ && pending_ == colors) return;
+        pending_ = colors;
         havePending_ = true;
         pendingDirty_ = true;
     }
     if (!HardwareOutput::Enabled() || simulated_) {
-        LOG_DEBUG("IT5711 (dry run) color " << c.ToHex());
+        LOG_DEBUG("IT5711 (dry run) " << colors.size() << " colour(s), first " << colors[0].ToHex());
     }
     // Sent by the background thread: one colour is ~35 USB reports (headers
     // and onboard strips, both formats), too slow for the caller's frame loop.

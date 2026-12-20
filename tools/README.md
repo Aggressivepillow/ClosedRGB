@@ -59,8 +59,8 @@ On Linux you may need `sudo` or a udev rule to open hidraw devices.
 Use this as the starting point for implementing the real HID protocol in the controllers.
 
 ## install_startup.bat / remove_startup.bat (Windows)
-Builds ClosedRGB, asks for a colour (hex, Enter for white), saves it for every device, copies
+Builds ClosedRGB, asks for the theme (Enter) or one colour for everything, saves it, copies
 `ClosedRGB_Background.exe` to `%LOCALAPPDATA%\Programs\ClosedRGB`, adds a `ClosedRGB` shortcut
 to your Startup folder and starts it. It waits ~10 s after login for USB devices, then restores
-the colour and keeps running with no window. `remove_startup.bat` stops it and removes the
+the lighting and keeps running with no window (fades and circling colours keep animating). `remove_startup.bat` stops it and removes the
 shortcut and the copy.

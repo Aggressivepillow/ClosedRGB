@@ -8,8 +8,8 @@ GPL-2.0. No OpenRGB process required at runtime.
   fan/pump port is kept at a fixed 100%. Nothing is sent until you turn on hardware output
   (`--live` in the CLI, "Send to hardware" in the GUI). No Corsair software (iCUE) is needed.
 - **Gigabyte IT5711: lighting** for the three ARGB headers, the I/O cover and the chipset
-  accent, all one colour. The controller answers on the real board; colours not yet confirmed by
-  eye. The 12 V RGB header is never written.
+  accent: one colour, or a per-LED pattern / slowly circling colours (`--pattern`, `--spin`).
+  Confirmed on the real board. The 12 V RGB header is never written.
 - The G.Skill RAM (ENE, SMBus) is always simulated: the bus is never touched until the
   OpenRGB detection checks are ported, because a wrong SMBus write can corrupt the RAM's SPD.
 - Effects, profiles, defaults and the Ryujin II screen preview all work in software.
@@ -39,18 +39,25 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 ## Run
 
 ```bash
-./build/ClosedRGB_CLI [--verbose] [--live] [--color #RRGGBB [--save]] [--background]
+./build/ClosedRGB_CLI [--verbose] [--live] [--background]
+    [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B,..[:sec]
+     | --pattern #A,#B,.. | --spin #A,#B,..[:sec]]... [--save]
 ./build/ClosedRGB_GUI
 ```
 
 ### Restore lighting at Windows login
-Double-click `tools/install_startup.bat`: it builds ClosedRGB, asks for one colour, saves it for
-every device, and starts `ClosedRGB_Background.exe` (no window) now and at every login. Run it
-again to change the colour; `tools/remove_startup.bat` undoes it. No admin rights needed. The log
+Double-click `tools/install_startup.bat`: it builds ClosedRGB, asks for the theme (pump fades
+white/purple/turquoise; motherboard, fan and GPU lights slowly circle purple/white/turquoise at
+60%) or one colour for everything, saves it, and starts `ClosedRGB_Background.exe` (no window)
+now and at every login. Run it again to change the lighting; `tools/remove_startup.bat` undoes it. No admin rights needed. The log
 is `%APPDATA%\ClosedRGB\background.log`. Don't run the GUI or CLI with `--live` at the same
 time (they would fight over the devices); `run_selftest.bat` pauses it for you.
 
-Same thing by hand: `ClosedRGB_CLI --color #FFFFFF --save`, then `ClosedRGB_CLI --background`.
+Same thing by hand, e.g.
+`ClosedRGB_CLI --device commander --fade "#FFFFFF,#8000FF,#40E0D0:15" --device x870e --brightness 60 --spin "#8000FF,#FFFFFF,#40E0D0" --save`,
+then `ClosedRGB_CLI --background`. `--device` matches part of a device name (`list` shows them;
+`all` = every device) and applies to the options after it; `--save` keeps whatever was saved
+before for devices you don't name.
 
 CLI commands: `list`, `color`, `hex`, `effect`, `effects`, `profile save|load`, `screen`,
 `save`, `load`, `detect`, `status`, `help`. Effect names with spaces work as typed (`effect Color Cycle`).

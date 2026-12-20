@@ -76,3 +76,82 @@ TEST(EffectEngineTest, SpectrumChangesColor) {
     bool changed = (c1.r != c2.r) || (c1.g != c2.g) || (c1.b != c2.b);
     EXPECT_TRUE(changed);
 }
+
+// ---- Palette effects (Color Fade, Pattern, Spin) ---------------------------
+
+static const Color kWhite(255, 255, 255), kPurple(128, 0, 255), kTurq(64, 224, 208);
+
+TEST(PaletteTest, PaletteAtHitsEachColourAndWraps) {
+    const std::vector<Color> pal = {kWhite, kPurple, kTurq};
+    EXPECT_EQ(EffectManager::PaletteAt(pal, 0.0f), kWhite);
+    EXPECT_EQ(EffectManager::PaletteAt(pal, 1.0f / 3.0f), kPurple);
+    EXPECT_EQ(EffectManager::PaletteAt(pal, 2.0f / 3.0f), kTurq);
+    EXPECT_EQ(EffectManager::PaletteAt(pal, 1.0f), kWhite);
+    EXPECT_EQ(EffectManager::PaletteAt(pal, -1.0f / 3.0f), kTurq);
+    // Half-way from white to purple: an even mix.
+    const Color mid = EffectManager::PaletteAt(pal, 1.0f / 6.0f);
+    EXPECT_NEAR(mid.r, 192, 1);
+    EXPECT_NEAR(mid.g, 128, 1);
+    EXPECT_EQ(mid.b, 255);
+    EXPECT_EQ(EffectManager::PaletteAt({}, 0.3f), Color(0, 0, 0));
+    EXPECT_EQ(EffectManager::PaletteAt({kPurple}, 0.3f), kPurple);
+}
+
+TEST(PaletteTest, ColorFadeStartsOnFirstColour) {
+    EffectEngine engine;
+    Effect e = EffectManager::Create(EffectType::ColorFade, kWhite);
+    e.palette = {kWhite, kPurple, kTurq};
+    engine.SetEffect(e);
+    const Color c = engine.Update();  // t ~ 0
+    EXPECT_GE(c.r, 250);
+    EXPECT_GE(c.g, 250);
+    EXPECT_FALSE(engine.IsPatternEffect());
+}
+
+TEST(PaletteTest, PatternIsStaticWithBrightness) {
+    EffectEngine engine;
+    Effect e = EffectManager::Create(EffectType::Pattern, kPurple, 1.0f, 0.6f);
+    e.palette = {kPurple, kWhite, kTurq};
+    engine.SetEffect(e);
+    ASSERT_TRUE(engine.IsPatternEffect());
+    const auto a = engine.PatternAt(0.0f);
+    const auto b = engine.PatternAt(7.5f);
+    EXPECT_EQ(a, b);
+    ASSERT_EQ(a.size(), 3u);
+    EXPECT_EQ(a[0], Color(76, 0, 153));
+    EXPECT_EQ(a[1], Color(153, 153, 153));
+    EXPECT_EQ(a[2], Color(38, 134, 124));
+}
+
+TEST(PaletteTest, SpinMovesColoursRoundTheRing) {
+    EffectEngine engine;
+    Effect e = EffectManager::Create(EffectType::Spin, kPurple);
+    e.palette = {kPurple, kWhite, kTurq};
+    engine.SetEffect(e);
+    ASSERT_TRUE(engine.IsPatternEffect());
+    const auto t0 = engine.PatternAt(0.0f);
+    ASSERT_EQ(t0.size(), 3u * Effect::kSpinLedsPerColor);
+    EXPECT_EQ(t0[0], kPurple);
+    EXPECT_EQ(t0[4], kWhite);
+    EXPECT_EQ(t0[8], kTurq);
+    // A third of a loop later each colour has moved 4 LEDs along.
+    const auto t1 = engine.PatternAt(Effect::kFadeLoopSeconds / 3.0f);
+    EXPECT_EQ(t1[4], kPurple);
+    EXPECT_EQ(t1[8], kWhite);
+    EXPECT_EQ(t1[0], kTurq);
+    // Full loop: back where it started.
+    EXPECT_EQ(engine.PatternAt(Effect::kFadeLoopSeconds), t0);
+    // Reverse runs the other way.
+    e.reverse = true;
+    engine.SetEffect(e);
+    EXPECT_EQ(engine.PatternAt(Effect::kFadeLoopSeconds / 3.0f)[0], kWhite);
+}
+
+TEST(PaletteTest, SpinNeedsTwoColours) {
+    EffectEngine engine;
+    Effect e = EffectManager::Create(EffectType::Spin, kPurple);
+    e.palette = {kPurple};
+    engine.SetEffect(e);
+    EXPECT_FALSE(engine.IsPatternEffect());
+    EXPECT_TRUE(engine.PatternAt(1.0f).empty());
+}

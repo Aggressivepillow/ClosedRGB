@@ -116,9 +116,16 @@ bool DecodeByteOrder(uint32_t word, ByteOrder& out) {
 
 std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& c, int ledCount,
                                                    const ByteOrder& order) {
+    return BuildDirectPattern(header, {c}, ledCount, order);
+}
+
+std::vector<std::vector<uint8_t>> BuildDirectPattern(uint8_t header, const std::vector<Color>& pattern,
+                                                     int ledCount, const ByteOrder& order) {
     constexpr int kLedsPerPacket = 19;
     std::vector<std::vector<uint8_t>> out;
+    if (pattern.empty()) return out;
     int offset = 0;  // in bytes
+    int led = 0;
     for (int left = ledCount; left > 0;) {
         const int n = left < kLedsPerPacket ? left : kLedsPerPacket;
         std::vector<uint8_t> p(kPacketSize, 0);
@@ -127,7 +134,8 @@ std::vector<std::vector<uint8_t>> BuildDirectColor(uint8_t header, const Color& 
         p[2] = static_cast<uint8_t>(offset);
         p[3] = static_cast<uint8_t>(offset >> 8);
         p[4] = static_cast<uint8_t>(n * 3);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i, ++led) {
+            const Color& c = pattern[static_cast<size_t>(led) % pattern.size()];
             const size_t at = 5 + static_cast<size_t>(i) * 3;
             p[at + order.r] = c.r;
             p[at + order.g] = c.g;

@@ -12,12 +12,13 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 // Gigabyte X870E AORUS PRO X3D ICE, ITE IT5711 RGB Fusion 2 controller
 // VID:PID 048D:5711
 //
 // Lighting only: the three ARGB headers, the I/O cover and the chipset
-// accent, all set to one colour. Each colour is sent both as a static effect
+// accent, all set to one colour or one repeating per-LED pattern. Each colour is sent both as a static effect
 // and as direct per-LED data, because each strip shows one or the other
 // depending on the mode another app (such as Gigabyte Control Center) left it
 // in; ClosedRGB never switches that mode. The 12 V RGB header is never
@@ -38,6 +39,10 @@ public:
 
     bool Detect() override;
     void SetColor(uint8_t r, uint8_t g, uint8_t b) override;
+    // Per-LED pattern on every addressable strip (headers, onboard strips);
+    // the single-colour effect path gets the first colour.
+    void SetPattern(const std::vector<Color>& colors) override;
+    bool SupportsPattern() const override { return true; }
     void SetMode(const std::string& mode) override;
     void SetEffect(const Effect& effect) override;
     bool IsSimulated() const override { return simulated_; }
@@ -47,7 +52,7 @@ public:
         std::string firmware;
         std::string productName;
         int colorsSent = 0;
-        std::string lastColor;  // hex of the last colour the board accepted
+        std::string lastColor;  // hex of the last colour(s) the board accepted
         std::string lastError;
     };
     Status GetStatus() const;
@@ -62,7 +67,8 @@ public:
 private:
     bool OpenLocked();
     void CloseLocked();
-    bool SendColorLocked(const Color& c);
+    bool SendLocked(const std::vector<Color>& pattern);
+    bool EffectDueLocked(const Color& first) const;
     void PublishLocked();
     void ThreadMain();
 
@@ -78,10 +84,15 @@ private:
     Status status_;     // working copy, under mutex_
     mutable std::mutex stateMutex_;
     Status published_;  // under stateMutex_
-    Color pending_;
+    std::vector<Color> pending_;  // one entry = solid colour
     bool havePending_ = false;
     bool pendingDirty_ = false;
     std::chrono::steady_clock::time_point lastSend_{};
+    // Effect packets (for strips in effect mode) go out at most once a second
+    // so animations only stream direct data; under mutex_.
+    bool effectSent_ = false;
+    Color lastEffectColor_;
+    std::chrono::steady_clock::time_point lastEffectSend_{};
     std::chrono::steady_clock::time_point lastOpenAttempt_{};
 
     std::thread thread_;

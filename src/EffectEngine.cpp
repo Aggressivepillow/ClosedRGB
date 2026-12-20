@@ -53,6 +53,8 @@ static Color HSVtoRGB(float h, float s, float v) {
 }
 
 static Color ApplyHSV(Color c, float hueShift, float saturation) {
+    // No change requested: skip the float round trip, which can be off by one.
+    if (hueShift == 0.0f && saturation == 1.0f) return c;
     float h, s, v;
     RGBtoHSV(c.r, c.g, c.b, h, s, v);
     h = std::fmod(h + hueShift, 1.0f);
@@ -159,6 +161,20 @@ Color EffectEngine::Update() {
             break;
         }
 
+        case EffectType::ColorFade:
+        case EffectType::Spin: {
+            // Smooth loop through the palette (or colour <-> black if it has
+            // fewer than two entries). A single colour of Spin is its fade.
+            std::vector<Color> pal = current_.palette;
+            if (pal.size() < 2) pal = {current_.color, Color(0, 0, 0)};
+            result = EffectManager::PaletteAt(pal, t / Effect::kFadeLoopSeconds);
+            break;
+        }
+
+        case EffectType::Pattern:  // single-colour view of a pattern: its first colour
+            result = current_.palette.empty() ? current_.color : current_.palette[0];
+            break;
+
         case EffectType::Off:
         default:
             result = Color(0, 0, 0);
@@ -167,4 +183,33 @@ Color EffectEngine::Update() {
 
     result = ApplyHSV(result, current_.hue, current_.saturation);
     return ApplyBrightness(result, current_.brightness);
+}
+
+bool EffectEngine::IsPatternEffect() const {
+    return (current_.type == EffectType::Pattern || current_.type == EffectType::Spin) &&
+           current_.palette.size() > 1;
+}
+
+std::vector<Color> EffectEngine::UpdatePattern() {
+    return PatternAt(GetElapsed());
+}
+
+std::vector<Color> EffectEngine::PatternAt(float seconds) const {
+    std::vector<Color> out;
+    if (!IsPatternEffect()) return out;
+    const auto& pal = current_.palette;
+    if (current_.type == EffectType::Pattern) {
+        out = pal;
+    } else {
+        // Spin: a gradient of kSpinLedsPerColor LEDs per colour, shifted
+        // along the strip so the colours travel round a fan ring.
+        float t = seconds * current_.speed / Effect::kFadeLoopSeconds;
+        if (current_.reverse) t = -t;
+        const int len = static_cast<int>(pal.size()) * Effect::kSpinLedsPerColor;
+        for (int i = 0; i < len; ++i) {
+            out.push_back(EffectManager::PaletteAt(pal, static_cast<float>(i) / len - t));
+        }
+    }
+    for (auto& c : out) c = ApplyBrightness(ApplyHSV(c, current_.hue, current_.saturation), current_.brightness);
+    return out;
 }

@@ -3,6 +3,7 @@
 #include "Effect.h"
 #include "Color.h"
 #include <chrono>
+#include <vector>
 
 // Lightweight effect engine that can advance time and produce a color.
 // Devices can call Update() periodically.
@@ -12,6 +13,13 @@ public:
 
     void SetEffect(const Effect& effect);
     Color Update();
+
+    // Per-LED effects (Pattern, Spin with 2+ colours): true if active.
+    bool IsPatternEffect() const;
+    // The LED pattern now (repeated along each strip by the device), with
+    // brightness applied. Empty if the effect is not a per-LED one.
+    std::vector<Color> UpdatePattern();
+    std::vector<Color> PatternAt(float seconds) const;
 
     float GetElapsed() const;
 

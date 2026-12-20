@@ -184,6 +184,12 @@ void DeviceManager::SetAllEffect(const Effect& effect) {
 
 void DeviceManager::UpdateEffects() {
     for (size_t i = 0; i < devices_.size() && i < effectEngines_.size(); ++i) {
+        // Per-LED effects go to devices with addressable strips; the rest
+        // get one colour (first pattern colour, or Spin as a fade).
+        if (effectEngines_[i]->IsPatternEffect() && devices_[i]->SupportsPattern()) {
+            devices_[i]->SetPattern(effectEngines_[i]->UpdatePattern());
+            continue;
+        }
         Color c = effectEngines_[i]->Update();
         devices_[i]->SetColor(c.r, c.g, c.b);
     }

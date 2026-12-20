@@ -12,7 +12,11 @@ enum class EffectType {
     Raindrops,
     Wave,
     Spectrum,
-    Off
+    Off,
+    ColorFade,  // smooth loop through `palette`; one loop = 15 s / speed
+    Pattern,    // static: `palette` repeated across the LEDs (no animation)
+    Spin        // `palette` as a smooth gradient circling round the LEDs;
+                // one loop = 15 s / speed (single-LED devices fade instead)
 };
 
 struct Effect {
@@ -24,6 +28,12 @@ struct Effect {
     float saturation = 1.0f;   // 0.0 – 1.0
     bool reverse = false;      // reverse animation direction
     std::string name = "Static";
+    std::vector<Color> palette;  // Color Fade, Pattern and Spin only
+
+    // Seconds for one full Color Fade / Spin loop at speed 1.
+    static constexpr float kFadeLoopSeconds = 15.0f;
+    // LEDs per palette colour in one Spin gradient.
+    static constexpr int kSpinLedsPerColor = 4;
 
     static Effect StaticColor(Color c) {
         Effect e;
@@ -56,4 +66,8 @@ public:
 
     // Find a built-in effect by display name, case-insensitive.
     static bool FindBuiltIn(const std::string& name, Effect& out);
+
+    // Colour at `phase` (any value; wraps at 1) of a looping palette: each
+    // colour eases into the next. Empty palette -> black, one colour -> it.
+    static Color PaletteAt(const std::vector<Color>& palette, float phase);
 };
