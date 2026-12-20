@@ -4,10 +4,11 @@ Lightweight, standalone RGB and display control for a personal build.
 GPL-2.0. No OpenRGB process required at runtime.
 
 ## Status
-- **Corsair Commander Core XT: lighting works** (not yet tested on the real device), and every
-  fan port is kept at a fixed 100%. Nothing is sent until you turn on hardware output
+- **Corsair Commander Core XT: lighting works** (self-test passed on the real device), and every
+  fan/pump port is kept at a fixed 100%. Nothing is sent until you turn on hardware output
   (`--live` in the CLI, "Send to hardware" in the GUI). No Corsair software (iCUE) is needed.
-- Gigabyte IT5711 is *detected* through hidapi but not driven yet.
+- **Gigabyte IT5711: onboard lighting** (I/O cover and chipset accent), not yet tested on the
+  real board. The ARGB and 12 V RGB headers are never written, so anything on them is left alone.
 - The G.Skill RAM (ENE, SMBus) is always simulated: the bus is never touched until the
   OpenRGB detection checks are ported, because a wrong SMBus write can corrupt the RAM's SPD.
 - Effects, profiles, defaults and the Ryujin II screen preview all work in software.

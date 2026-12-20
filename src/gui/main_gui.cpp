@@ -29,6 +29,7 @@
 #include "Platform.h"
 #include "HardwareOutput.h"
 #include "controllers/CorsairCommanderCoreXT.h"
+#include "controllers/GigabyteIT5711.h"
 
 static void glfw_error_callback(int error, const char* description) {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
@@ -354,6 +355,19 @@ int main(int, char**) {
             ImGui::Separator();
             ImGui::Text("Selected: %s", devices[selected]->GetName().c_str());
 
+            if (auto* mb = dynamic_cast<GigabyteIT5711*>(devices[selected].get())) {
+                auto st = mb->GetStatus();
+                if (mb->IsSimulated()) {
+                    ImGui::TextDisabled("Simulated (built without hidapi)");
+                } else if (!st.live) {
+                    ImGui::TextDisabled("%s", HardwareOutput::Enabled() ? "Waiting for a colour..."
+                                                                  : "Not live (turn on \"Send to hardware\")");
+                } else {
+                    ImGui::Text("Live, %s firmware %s", st.productName.c_str(), st.firmware.c_str());
+                }
+                ImGui::TextDisabled("%s", "Onboard lights only (I/O cover, chipset). ARGB headers are left alone.");
+                if (!st.lastError.empty()) ImGui::TextDisabled("Last error: %s", st.lastError.c_str());
+            }
             if (auto* corsair = dynamic_cast<CorsairCommanderCoreXT*>(devices[selected].get())) {
                 auto st = corsair->GetStatus();
                 if (corsair->IsSimulated()) {

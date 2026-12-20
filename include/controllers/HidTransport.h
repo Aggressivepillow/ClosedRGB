@@ -16,6 +16,16 @@ public:
     // Read one input report into `out` (resized to the bytes read).
     // Returns bytes read, 0 on timeout, -1 on error.
     virtual int Read(std::vector<uint8_t>& out, size_t maxLen, int timeoutMs) = 0;
+
+    // Send one feature report (first byte is the report id). True on success.
+    virtual bool SendFeature(const std::vector<uint8_t>&) { return false; }
+
+    // Read the feature report `reportId` into `out` (first byte is the report
+    // id). Returns bytes read, or -1 on error.
+    virtual int GetFeature(uint8_t /*reportId*/, std::vector<uint8_t>& out, size_t /*maxLen*/) {
+        out.clear();
+        return -1;
+    }
 };
 
 // Path of the HID interface matching all of the given fields, or "" if none

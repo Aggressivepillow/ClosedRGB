@@ -33,6 +33,23 @@ public:
         return n;
     }
 
+    bool SendFeature(const std::vector<uint8_t>& report) override {
+        return hid_send_feature_report(dev_, report.data(), report.size()) ==
+               static_cast<int>(report.size());
+    }
+
+    int GetFeature(uint8_t reportId, std::vector<uint8_t>& out, size_t maxLen) override {
+        out.assign(maxLen, 0);
+        if (!out.empty()) out[0] = reportId;
+        int n = hid_get_feature_report(dev_, out.data(), maxLen);
+        if (n < 0) {
+            out.clear();
+            return -1;
+        }
+        out.resize(static_cast<size_t>(n));
+        return n;
+    }
+
 private:
     hid_device* dev_;
 };
