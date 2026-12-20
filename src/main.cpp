@@ -368,6 +368,57 @@ int RunRamTest() {
     return finish(ok && !g_stop ? 0 : 1);
 }
 
+// Ryujin II LCD test: shows the cooler's own readings in the screen's
+// hardware-monitor text mode for ~10 s. Sends only LCD text and sensor reads
+// (never pump/fan commands). 0: PASS, 3: cooler not found, 1: failed.
+int RunLcdTest() {
+    std::ostringstream report;
+    auto finish = [&](int rc) {
+        report << (rc == 0 ? "RESULT: PASS\n" : (rc == 3 ? "RESULT: NOT FOUND\n" : "RESULT: FAIL\n"));
+        std::cout << report.str();
+        const std::string path = Config::PathFor("lcd-test.txt");
+        if (!path.empty()) {
+            std::ofstream out(path);
+            out << report.str();
+            std::cout << "Report: " << path << "\n";
+        }
+        return rc;
+    };
+    RyujinLCDController lcd;
+    lcd.Detect();
+    if (lcd.IsSimulated()) {
+        report << "Ryujin II (0B05:1988, usage page 0xFF72) not found.\n";
+        return finish(3);
+    }
+    HardwareOutput::SetEnabled(true);
+    int lastUpdates = -1;
+    for (int t = 0; t < 120; ++t) {  // ~12 s
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto st = lcd.GetHwStatus();
+        if (st.updates != lastUpdates && st.live) {
+            lastUpdates = st.updates;
+            std::cout << "  update " << st.updates << ":";
+            for (const auto& l : st.lines) std::cout << "  " << l.label << " " << l.value;
+            std::cout << std::endl;
+        }
+    }
+    HardwareOutput::SetEnabled(false);
+    const auto st = lcd.GetHwStatus();
+    report << "Firmware: " << (st.firmware.empty() ? "(no answer)" : st.firmware) << "\n";
+    if (st.haveCooler) {
+        report << "Liquid " << st.cooler.liquidC << " C, pump " << st.cooler.pumpRpm << " rpm, pump fan "
+               << st.cooler.pumpFanRpm << " rpm\n";
+    } else {
+        report << "No sensor reply (another program may be talking to the cooler)\n";
+    }
+    report << "LCD updates sent: " << st.updates << "\n";
+    if (!st.lastError.empty()) report << "Last error: " << st.lastError << "\n";
+    report << "Lines:";
+    for (const auto& l : st.lines) report << " [" << l.label << " " << l.value << "]";
+    report << "\n";
+    return finish(st.updates >= 3 && st.haveCooler ? 0 : 1);
+}
+
 // Only one background instance at a time (Windows: named mutex). Returns
 // false if another one is already running.
 bool ClaimSingleInstance() {
@@ -425,6 +476,7 @@ int main(int argc, char** argv) {
     bool selfTest = false;
     bool ramScan = false;
     bool ramTest = false;
+    bool lcdTest = false;
 #ifdef CLOSEDRGB_BACKGROUND_EXE
     bool background = true;  // ClosedRGB_Background.exe: no console, always background
 #else
@@ -490,6 +542,8 @@ int main(int argc, char** argv) {
             ramScan = true;
         } else if (arg == "--ram-test") {
             ramTest = true;
+        } else if (arg == "--lcd-test") {
+            lcdTest = true;
         } else if (arg == "--help" || arg == "-h") {
             std::cout << "Usage: ClosedRGB_CLI [--verbose] [--live] [--selftest] [--background]\n"
                       << "                     [[--device <name>] [--brightness %] --color #RRGGBB | --fade #A,#B[,...][:sec]\n"
@@ -512,6 +566,8 @@ int main(int argc, char** argv) {
                       << "  --ram-test light the RAM sticks red, green, blue, white, then a per-LED\n"
                       << "             pattern, then hand them back to their own effect (Administrator)\n"
                       << "             (with --live it also drives the Commander Core XT)\n"
+                      << "  --lcd-test show the Ryujin II's liquid temp and pump/fan speeds on its LCD\n"
+                      << "             (built-in text mode) for ~12 s; never touches pump or fan speed\n"
                       << "  --verbose  show debug log lines\n";
             PrintHelp();
             return 0;
@@ -561,6 +617,7 @@ int main(int argc, char** argv) {
 
     if (ramScan) return RunRamScan();
     if (ramTest) return RunRamTest();
+    if (lcdTest) return RunLcdTest();
 
     if (background && !selfTest) return RunBackground();
 

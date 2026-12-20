@@ -3,15 +3,62 @@
 #include "RGBDevice.h"
 #include "SystemStats.h"
 #include "ScreenLayout.h"
-#include <memory>
-#include <vector>
-#include <cstdint>
-#include <string>
-#include <set>
+#include "controllers/HidTransport.h"
+#include "controllers/RyujinIIProtocol.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+// ASUS ROG Ryujin II LCD.
+//
+// Hardware: the screen's built-in hardware-monitor (text) mode. While
+// HardwareOutput::Enabled(), a background thread reads the cooler's own
+// sensors every 2 s and sends up to four text lines (label + value); the
+// firmware draws them in its dark theme. Only the commands RyujinII::
+// AllowedFrame() permits are sent: never pump/fan duty, display power,
+// media/flash or firmware commands. Pump and fans stay with Armoury Crate.
+//
+// The preview (UpdateScreen / GetLastFrame) is a software rendering for the
+// GUI and is not sent to the cooler.
 class RyujinLCDController : public RGBDevice {
 public:
+    using TransportFactory = std::function<std::unique_ptr<HidTransport>()>;
+
     RyujinLCDController();
+    // For tests: skip USB enumeration and use this factory.
+    explicit RyujinLCDController(TransportFactory factory);
+    ~RyujinLCDController() override;
+
+    bool Detect() override;
+    bool IsSimulated() const override { return simulated_; }
+
+    struct HwStatus {
+        bool live = false;  // text mode set and lines accepted
+        std::string firmware;
+        RyujinII::Cooler cooler;
+        bool haveCooler = false;
+        int updates = 0;
+        std::vector<RyujinII::Line> lines;  // last lines sent
+        std::string lastError;
+    };
+    HwStatus GetHwStatus() const;
+
+    // One pass of the hardware thread (tests call it directly).
+    void Tick();
+
+    // Lines shown for the given readings (pure; tested).
+    static std::vector<RyujinII::Line> BuildLines(const RyujinII::Cooler& cooler, bool haveCooler);
+
+    static constexpr std::chrono::milliseconds kUpdate{2000};
+    static constexpr std::chrono::milliseconds kReopen{5000};
 
     std::string GetName() const override { return "ASUS Ryujin II LCD"; }
     std::string GetType() const override { return "Display"; }
@@ -32,6 +79,30 @@ public:
     ScreenStyle GetStyle() const { return style_; }
 
 private:
+    bool OpenLocked();
+    void CloseLocked(const std::string& error);
+    bool SendLocked(const std::vector<uint8_t>& frame);
+    bool RequestLocked(uint8_t cmd, std::vector<uint8_t>& reply);
+    void PublishLocked();
+    void ThreadMain();
+
+    TransportFactory factory_;
+    bool simulated_ = true;
+
+    mutable std::mutex ioMutex_;
+    std::unique_ptr<HidTransport> transport_;
+    bool textModeSet_ = false;
+    HwStatus hw_;  // working copy, under ioMutex_
+    std::chrono::steady_clock::time_point lastUpdate_{};
+    std::chrono::steady_clock::time_point lastOpenAttempt_{};
+    mutable std::mutex stateMutex_;
+    HwStatus published_;  // under stateMutex_
+
+    std::thread thread_;
+    std::mutex threadMutex_;
+    std::condition_variable cv_;
+    bool stop_ = false;
+
     std::shared_ptr<SystemStatsProvider> statsProvider_;
     std::vector<uint8_t> lastFrame_;
     ScreenLayout currentLayout_ = ScreenLayout::Stats;
