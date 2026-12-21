@@ -49,6 +49,23 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Check exe version details
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(ClosedRGB VERSION ([\d.]+)').Groups[1].Value
+          if (-not $version) { throw "project version not found" }
+          foreach ($name in "ClosedRGB_CLI", "ClosedRGB_Background", "ClosedRGB_GUI") {
+            $v = (Get-Item "build\Release\$name.exe").VersionInfo
+            $v | Format-List CompanyName, ProductName, FileDescription, FileVersion, ProductVersion, OriginalFilename, LegalCopyright
+            if ($v.CompanyName -ne "Aggressivepillow" -or $v.ProductName -ne "ClosedRGB" -or -not $v.FileDescription -or
+                $v.FileVersion -ne $version -or $v.ProductVersion -ne $version -or
+                $v.FileVersionRaw -ne [version]"$version.0" -or $v.OriginalFilename -ne "$name.exe") {
+              throw "wrong version details in $name.exe"
+            }
+          }
+
       - name: CLI self-test (dry run)
         shell: bash
         env:
