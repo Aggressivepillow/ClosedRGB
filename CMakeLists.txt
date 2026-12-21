@@ -95,11 +95,23 @@ else()
     target_compile_options(ClosedRGB_Core PRIVATE -Wall -Wextra)
 endif()
 
+# Windows: publisher, product and version details shown in the exe's Properties.
+function(closedrgb_add_version_info target description)
+    if(WIN32)
+        set(RC_TARGET ${target})
+        set(RC_DESCRIPTION "${description}")
+        set(rc ${CMAKE_CURRENT_BINARY_DIR}/${target}_version.rc)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version.rc.in ${rc} @ONLY)
+        target_sources(${target} PRIVATE ${rc})
+    endif()
+endfunction()
+
 #-----------------------------------------------------------#
 # CLI executable
 #-----------------------------------------------------------#
 add_executable(ClosedRGB_CLI src/main.cpp)
 target_link_libraries(ClosedRGB_CLI PRIVATE ClosedRGB_Core)
+closedrgb_add_version_info(ClosedRGB_CLI "ClosedRGB command line")
 if(WIN32)
     # PawnIO's signed modules (LGPL-2.1), loaded from next to the exe:
     # SmbusPIIX4.bin (PawnIO.Modules 0.2.11, via OpenRGB) for the RAM, and
@@ -118,6 +130,7 @@ endif()
 if(WIN32)
     add_executable(ClosedRGB_Background WIN32 src/main.cpp)
     target_link_libraries(ClosedRGB_Background PRIVATE ClosedRGB_Core)
+    closedrgb_add_version_info(ClosedRGB_Background "ClosedRGB background lighting")
     target_compile_definitions(ClosedRGB_Background PRIVATE CLOSEDRGB_BACKGROUND_EXE)
     # RAM lighting at login uses the same PawnIO module.
     add_custom_command(TARGET ClosedRGB_Background POST_BUILD
@@ -179,6 +192,7 @@ if(BUILD_GUI)
         glfw
         OpenGL::GL
     )
+    closedrgb_add_version_info(ClosedRGB_GUI "ClosedRGB")
 
     if(WIN32)
         # Windows GUI app: no console window.
