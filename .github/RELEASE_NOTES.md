@@ -1,6 +1,8 @@
-# ClosedRGB 1.0.1
+# ClosedRGB 1.0.2
 
-The Ryujin live LCD now shows local time in 12-hour format with AM/PM. For example, 14:30 appears as **2:30 PM**. The colon still blinks.
+The three ClosedRGB programs now carry publisher, product and version details, which you can see under **Properties > Details**. Lighting, effects and the cooler screen work exactly as in 1.0.1.
+
+The programs are not code-signed. Microsoft Defender flagged the 1.0.1 `ClosedRGB_Background.exe` as `Trojan:Win32/Wacatac.B!ml`. We reviewed the source and the release build and found nothing malicious, so we believe it is a false positive, but Microsoft has not confirmed that. Defender or SmartScreen may still warn about this version.
 
 ClosedRGB is a small, standalone RGB and cooler-screen controller for one specific Windows PC. It replaces iCUE, RGB Fusion and Aura for that machine. Licensed under GPL-2.0, with protocols ported from OpenRGB and liquidctl.
 
@@ -11,7 +13,7 @@ ClosedRGB is a small, standalone RGB and cooler-screen controller for one specif
 - **ASUS ROG Ryujin III WB** (and the Ryujin II/III family): a live 320x240 cooler screen (neon CPU temperature, clock and load, with a glitching skull) or the built-in text mode. Pump and fan commands are never sent.
 
 ## Effects
-Static, Color Fade, Pattern, Spin, Glitch (a starry twinkle with cyberpunk bursts) and the new **Solid Glitch** (one solid colour broken by a glitch every N seconds). Brightness is set per device.
+Static, Color Fade, Pattern, Spin, Glitch (a starry twinkle with cyberpunk bursts) and **Solid Glitch** (one solid colour broken by a glitch every N seconds). Brightness is set per device.
 
 ## Install (Windows x64)
 1. Install [PawnIO](https://pawnio.eu/). It's needed for RAM lighting and the CPU temperature.
@@ -22,4 +24,4 @@ Static, Color Fade, Pattern, Spin, Glitch (a starry twinkle with cyberpunk burst
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.1-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.0.2-windows-x64.zip.sha256` holds the zip's SHA-256.
