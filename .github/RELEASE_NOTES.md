@@ -2,7 +2,7 @@
 
 The three ClosedRGB programs now carry publisher, product and version details, which you can see under **Properties > Details**. Lighting, effects and the cooler screen work exactly as in 1.0.1.
 
-The programs are not code-signed. Microsoft Defender flagged the 1.0.1 `ClosedRGB_Background.exe` as `Trojan:Win32/Wacatac.B!ml`. We reviewed the source and the release build and found nothing malicious, so we believe it is a false positive, but Microsoft has not confirmed that. Defender or SmartScreen may still warn about this version.
+The programs are not code-signed. Microsoft Defender flagged the 1.0.1 `ClosedRGB_Background.exe` as `Trojan:Win32/Wacatac.B!ml`. We reviewed the source and the release build logs and found nothing malicious, so we believe it is a false positive, but Microsoft has not confirmed that. Defender or SmartScreen may still warn about this version.
 
 ClosedRGB is a small, standalone RGB and cooler-screen controller for one specific Windows PC. It replaces iCUE, RGB Fusion and Aura for that machine. Licensed under GPL-2.0, with protocols ported from OpenRGB and liquidctl.
 
