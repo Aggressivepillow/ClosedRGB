@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include "Platform.h"
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -198,31 +199,49 @@ std::string Config::GetLastProfile() {
     return IsSafeName(name) ? name : std::string();
 }
 
-bool Config::ExportAll(const std::string& path) {
-    std::ifstream in(ResolveForRead(kDefaultsFile), std::ios::binary);
-    if (!in) {
-        LOG_WARN("Nothing to export: no saved defaults yet");
-        return false;
+namespace {
+// Copy the settings files (default colours, profiles, presets, GUI and screen
+// options) from one folder to another. Returns how many, or -1 on an error.
+int CopySettings(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    int copied = 0;
+    auto copyDir = [&](const fs::path& sub, const std::vector<std::string>& extensions) {
+        std::error_code dirEc;
+        for (fs::directory_iterator it(from / sub, dirEc), end; !dirEc && it != end; it.increment(dirEc)) {
+            const std::string name = it->path().filename().string();
+            const std::string ext = it->path().extension().string();
+            const bool wanted = std::find(extensions.begin(), extensions.end(), ext) != extensions.end() ||
+                                (sub.empty() && (name == kDefaultsFile || name == kLastProfileFile ||
+                                                 name == "gui.txt" || name == "ryujin-lcd.txt"));
+            if (!wanted || !it->is_regular_file(ec)) continue;
+            fs::create_directories(to / sub, ec);
+            if (!fs::copy_file(it->path(), to / sub / name, fs::copy_options::overwrite_existing, ec)) return false;
+            ++copied;
+        }
+        return true;
+    };
+    const bool ok = copyDir({}, {".profile"}) && copyDir(fs::path("presets") / "effects", {".epreset"}) &&
+                    copyDir(fs::path("presets") / "screens", {".spreset"});
+    if (!ok) {
+        LOG_ERROR("Could not copy the settings to " << to.string() << ": " << ec.message());
+        return -1;
     }
-    std::ofstream out(path, std::ios::binary);
-    if (!out) {
-        LOG_ERROR("Cannot write export file: " << path);
-        return false;
-    }
-    out << in.rdbuf();
-    LOG_INFO("Exported config to " << path);
-    return static_cast<bool>(out);
+    return copied;
+}
+}  // namespace
+
+std::string Config::BackupDir() { return PathFor("backup"); }
+
+bool Config::Backup() {
+    const int n = CopySettings(Platform::GetConfigDir(), BackupDir());
+    if (n == 0) LOG_WARN("Nothing to back up: no saved settings yet");
+    if (n > 0) LOG_INFO("Backed up " << n << " settings files to " << BackupDir());
+    return n > 0;
 }
 
-bool Config::ImportAll(const std::string& path) {
-    // Validate before overwriting the current defaults.
-    std::vector<DeviceProfile> parsed;
-    if (!Load(path, parsed)) return false;
-    if (parsed.empty()) {
-        LOG_WARN("Import file has no valid entries: " << path);
-        return false;
-    }
-    if (!Save(PathFor(kDefaultsFile), parsed)) return false;
-    LOG_INFO("Imported config from " << path);
-    return true;
+bool Config::RestoreBackup() {
+    const int n = CopySettings(BackupDir(), Platform::GetConfigDir());
+    if (n == 0) LOG_WARN("No backup in " << BackupDir());
+    if (n > 0) LOG_INFO("Restored " << n << " settings files from " << BackupDir());
+    return n > 0;
 }

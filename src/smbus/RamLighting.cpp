@@ -146,8 +146,14 @@ void RamLighting::TickStick(Stick& s, bool live, std::chrono::steady_clock::time
         if (s.supported) {
             LOG_INFO("RAM " << Hex(s.address) << ": " << s.status.version << ", " << s.status.leds << " LEDs");
         } else {
+            const bool first = s.status.lastError.empty();
             s.status.lastError = s.ctrl->Error();
-            LOG_WARN("RAM " << Hex(s.address) << ": not driven: " << s.status.lastError);
+            if (s.ctrl->ReadFailed()) {
+                // The bus may just be busy (e.g. right after login): try again.
+                s.initTried = false;
+                s.retryAt = now + kRetry;
+            }
+            if (first) LOG_WARN("RAM " << Hex(s.address) << ": not driven: " << s.status.lastError);
         }
         Publish(s);
     }

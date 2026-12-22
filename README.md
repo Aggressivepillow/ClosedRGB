@@ -1,12 +1,12 @@
 # ClosedRGB
 
 Lightweight, standalone RGB and display control for a personal build.
-GPL-2.0. No OpenRGB process required at runtime.
+GPL-2.0-or-later. No OpenRGB process required at runtime.
 
 ## Status
 - **Corsair Commander Core XT: lighting works** (self-test passed on the real device), and every
   fan/pump port is kept at a fixed 100%. Nothing is sent until you turn on hardware output
-  (`--live` in the CLI, "Send to hardware" in the GUI). No Corsair software (iCUE) is needed.
+  (`--live` in the CLI, "Show changes on my PC live" in the GUI). No Corsair software (iCUE) is needed.
 - **Gigabyte IT5711: lighting** for the three ARGB headers ("X870E AORUS PRO X3D ICE") and,
   as a separate device with its own colour and brightness, the I/O cover and chipset accent
   ("X870E onboard LEDs (chipset)"): one colour, or a per-LED pattern / slowly circling colours (`--pattern`, `--spin`).
@@ -41,8 +41,9 @@ GPL-2.0. No OpenRGB process required at runtime.
 ## Features (current)
 - CLI and ImGui GUI (dark grey + lilac)
 - Devices: Gigabyte X870E AORUS PRO X3D ICE (IT5711), G.Skill Trident Z Royal DDR5 (ENE DRAM x4),
-  Corsair Commander Core XT, ASUS Ryujin II / III LCD (text mode)
-- 8 software effects with speed, brightness, hue, saturation and reverse
+  Corsair Commander Core XT, ASUS Ryujin II / III LCD (live screen or text mode)
+- Tray icon (Windows): open the window, reconnect every device, or exit
+- 13 software effects with speed, brightness, hue, saturation and reverse
 - Default colors and named profiles, matched to devices by name
 - Effect and screen presets
 - Automated tests and CI (Windows MSVC + Linux GCC)
@@ -77,8 +78,18 @@ window) now and at every login. Windows asks once for Administrator rights: the 
 installed to `%ProgramFiles%\ClosedRGB` and started by a `ClosedRGB` scheduled task with highest
 privileges, which the RAM needs. Say No and it uses a Startup-folder shortcut without the RAM.
 Run it again to change the lighting; `tools/remove_startup.bat` undoes it. The log
-is `%APPDATA%\ClosedRGB\background.log`. Don't run the GUI or CLI with `--live` at the same
-time (they would fight over the devices); `run_selftest.bat` pauses it for you.
+is `%APPDATA%\ClosedRGB\background.log`. Don't run the CLI with `--live` at the same time (they
+would fight over the devices); the GUI takes turns with it, and `run_selftest.bat` pauses it for you.
+
+### Tray icon
+The startup copy shows a lilac ring in the taskbar's notification area (Windows may put it behind the
+`^` arrow at first). Click it to open the ClosedRGB window. Right-click for the menu:
+- **Open ClosedRGB** opens the window, or brings it to the front.
+- **Reconnect devices** closes every device, finds them again and applies your startup lighting. Use it
+  when lights or the cooler screen are stuck or show the wrong thing. The window has the same button.
+- **Exit** stops ClosedRGB until your next login; the devices go back to their own lighting.
+
+It also reconnects by itself after the PC wakes from sleep, and when a USB device turns up late after login.
 
 Same thing by hand, e.g.
 `ClosedRGB_CLI --device commander --fade "#FFFFFF,#8000FF,#40E0D0:15" --device x870e --brightness 60 --spin "#8000FF,#FFFFFF,#40E0D0" --save`,
@@ -106,9 +117,9 @@ Saved in a per-user folder: `%APPDATA%\ClosedRGB` on Windows, `~/.config/ClosedR
 - [HARDWARE.md](HARDWARE.md) — owner's devices
 - [DRIVERS.md](DRIVERS.md) — OpenRGB IDs and drivers
 - [PROTOCOLS.md](PROTOCOLS.md) — protocol notes
-- [RYUJIN_LCD.md](RYUJIN_LCD.md) — custom screen plan
+- [RYUJIN_LCD.md](RYUJIN_LCD.md) — cooler screen modes
 - [tools/README.md](tools/README.md) — HID probe
 
 ## License
-GPL-2.0 (see LICENSE). Controller code adapted from OpenRGB inherits the same license;
+GPL-2.0-or-later: full text in [LICENSE](LICENSE), copyright and credits in [NOTICE](NOTICE). Controller code adapted from OpenRGB inherits the same license;
 keep OpenRGB's copyright headers on any ported file.

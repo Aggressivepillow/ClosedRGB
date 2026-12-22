@@ -259,3 +259,14 @@ TEST(PaletteTest, GlitchIsTwinkleWithBursts) {
     ASSERT_TRUE(EffectManager::TypeFromName("GLITCH", t));
     EXPECT_EQ(t, EffectType::Glitch);
 }
+
+TEST(EffectEngineTest, BreathingLevelStaysInRangeAndIsSmooth) {
+    float previous = EffectEngine::BreathingLevel(-10.0f);
+    for (float t = -10.0f; t < 10.0f; t += 0.01f) {
+        const float level = EffectEngine::BreathingLevel(t);
+        EXPECT_GE(level, 0.0f);
+        EXPECT_LE(level, 1.0f);
+        EXPECT_NEAR(level, previous, 0.02f);
+        previous = level;
+    }
+}

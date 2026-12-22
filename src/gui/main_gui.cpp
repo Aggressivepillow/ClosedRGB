@@ -60,22 +60,30 @@ static void UpdateScreenTexture(const std::vector<uint8_t>& rgb) {
                  0, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
 }
 
-// UI size (owner: "make everything bigger"). Saved in gui.txt as "scale=1.5".
-static float LoadUiScale() {
+// Saved in gui.txt, one "name=value" per line.
+struct GuiSettings {
+    float scale = 2.5f;  // UI size (owner, 2026-12-22: "ui/text need to be bigger"; was 2.0)
+    bool loadLastProfile = true;
+};
+
+static GuiSettings LoadGuiSettings() {
+    GuiSettings s;
     std::ifstream in(Config::ResolveForRead("gui.txt"));
     std::string line;
     while (std::getline(in, line)) {
         if (line.rfind("scale=", 0) == 0) {
             const float v = std::strtof(line.c_str() + 6, nullptr);
-            if (v >= 0.75f && v <= 3.0f) return v;
+            if (v >= 0.75f && v <= 4.0f) s.scale = v;
+        } else if (line.rfind("load_last_profile=", 0) == 0) {
+            s.loadLastProfile = line[18] != '0';
         }
     }
-    return 2.0f;  // owner: "scale way up"; confirmed "ui size good"
+    return s;
 }
 
-static void SaveUiScale(float scale) {
+static void SaveGuiSettings(const GuiSettings& s) {
     std::ofstream out(Config::PathFor("gui.txt"));
-    out << "scale=" << scale << "\n";
+    out << "scale=" << s.scale << "\nload_last_profile=" << (s.loadLastProfile ? 1 : 0) << "\n";
 }
 
 static ImFont* g_titleFont = nullptr;  // 1.45x the body text, for headings
@@ -173,8 +181,12 @@ struct DevState {
     ImVec4 colour;
 };
 
+static bool g_backgroundRunning = false;  // refreshed every 2 s
+
 static DevState StateOf(RGBDevice* d) {
-    const DevState byStartup{"Run by the startup copy", ThemeManager::AccentSoft()};
+    const DevState byStartup = g_backgroundRunning
+                                   ? DevState{"Run by the startup copy", ThemeManager::AccentSoft()}
+                                   : DevState{"Not driven: startup copy is off", ThemeManager::Warn()};
     if (auto* mb = dynamic_cast<GigabyteIT5711*>(d)) {
         if (mb->IsSimulated()) return {"Simulated", ThemeManager::Muted()};
         const auto st = mb->GetStatus();
@@ -190,7 +202,7 @@ static DevState StateOf(RGBDevice* d) {
         if (HardwareOutput::Enabled()) return {"Connecting...", ThemeManager::Warn()};
         return byStartup;
     }
-    if (dynamic_cast<RyujinLCDController*>(d)) return {"Screen run by the startup copy", ThemeManager::AccentSoft()};
+    if (dynamic_cast<RyujinLCDController*>(d)) return byStartup;
     if (d->GetType() == "DRAM") return byStartup;  // the GUI runs without admin, so RAM stays with the startup copy
     if (d->IsSimulated()) return {"Simulated", ThemeManager::Muted()};
     if (HardwareOutput::Enabled()) return {"Live from this window", ThemeManager::Good()};
@@ -211,6 +223,7 @@ static const Swatch kSwatches[] = {
 };
 
 int main(int, char**) {
+    if (TrayIcon::ShowGuiWindow()) return 0;  // already open: bring that window up instead
     Platform::Initialize();
     glfwSetErrorCallback(glfw_error_callback);
     if (!glfwInit()) return 1;
@@ -219,7 +232,8 @@ int main(int, char**) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
-    float uiScale = LoadUiScale();
+    GuiSettings settings = LoadGuiSettings();
+    float uiScale = settings.scale;
     int winW = static_cast<int>(1000 * uiScale), winH = static_cast<int>(700 * uiScale);
     if (const GLFWvidmode* mode = glfwGetVideoMode(glfwGetPrimaryMonitor())) {
         winW = std::min(winW, mode->width * 9 / 10);
@@ -235,8 +249,6 @@ int main(int, char**) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr;  // the layout is fixed; don't litter imgui.ini
-
-    TrayManager::Init();
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init(glsl_version);
@@ -281,7 +293,7 @@ int main(int, char**) {
     StatColorMapper statMapper;
 
     std::string lastProfile = Config::GetLastProfile();
-    if (!lastProfile.empty()) {
+    if (settings.loadLastProfile && !lastProfile.empty()) {
         manager.LoadAndApplyProfile(Config::ProfilePath(lastProfile, true));
     }
 
@@ -291,11 +303,22 @@ int main(int, char**) {
     int colourFor = -2;       // device whose colour is loaded into deviceColor
     std::set<int> multiSelected;  // sync-group members
     bool autoUpdateEffects = true;
-    bool loadLastOnStartup = !lastProfile.empty();
     bool darkTheme = true;
     bool useAudioReactive = false;
     bool useStatMapping = false;
     double lastAudioUpdate = 0.0;
+    double lastBackgroundCheck = -10.0;
+    // PC readings for the screen preview and "Colour from temperature", at most
+    // twice a second (the CPU load is measured between two reads).
+    HostReadings hostNow;
+    double lastHostRead = -10.0;
+    auto readHost = [&]() -> const HostReadings& {
+        if (glfwGetTime() - lastHostRead > 0.45) {
+            lastHostRead = glfwGetTime();
+            hostNow = hostSensors->Read();
+        }
+        return hostNow;
+    };
 
     auto effects = EffectManager::GetBuiltInEffects();
     int globalEffect = 0;
@@ -356,12 +379,18 @@ int main(int, char**) {
             uiScale = pendingScale;
             pendingScale = 0.0f;
             ApplyUiScale(uiScale, true);
-            SaveUiScale(uiScale);
+            settings.scale = uiScale;
+            SaveGuiSettings(settings);
         }
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+
+        if (glfwGetTime() - lastBackgroundCheck > 2.0) {
+            lastBackgroundCheck = glfwGetTime();
+            g_backgroundRunning = Handover::BackgroundRunning();
+        }
 
         const ImGuiStyle& style = ImGui::GetStyle();
         const auto& devices = manager.GetDevices();
@@ -374,7 +403,7 @@ int main(int, char**) {
             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
-        // ---- Top bar: name, who is driving the lights, rescan -------------
+        // ---- Top bar: name, who is driving the lights, reconnect ----------
         ImGui::PushFont(g_titleFont);
         ImGui::TextColored(ThemeManager::Accent(), "Closed");
         ImGui::SameLine(0, 0);
@@ -386,23 +415,26 @@ int main(int, char**) {
             const float dy = (g_titleFont->FontSize - ImGui::GetFontSize()) * 0.5f;
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + dy);
             const bool live = HardwareOutput::Enabled();
-            Dot(live ? ThemeManager::Good() : ThemeManager::AccentSoft());
-            ImGui::TextUnformatted(live ? "This window is driving the pump and motherboard lights"
-                                        : "Your startup lighting is running");
+            Dot(live ? ThemeManager::Good() : g_backgroundRunning ? ThemeManager::AccentSoft() : ThemeManager::Warn());
+            ImGui::TextUnformatted(live                  ? "This window is driving the pump and motherboard lights"
+                                   : g_backgroundRunning ? "Your startup lighting is running"
+                                                         : "The startup copy is not running. Sign in again or run install.bat.");
             if (!statusLine.empty() && glfwGetTime() < statusUntil) {
                 ImGui::SameLine(0, 24 * uiScale);
                 ImGui::TextColored(ThemeManager::Good(), "%s", statusLine.c_str());
             }
-            const float btnW = ImGui::CalcTextSize("Rescan devices").x + style.FramePadding.x * 2;
+            const float btnW = ImGui::CalcTextSize("Reconnect devices").x + style.FramePadding.x * 2;
             ImGui::SameLine(ImGui::GetContentRegionMax().x - btnW);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() - dy * 0.5f);
-            if (ImGui::Button("Rescan devices")) {
+            if (ImGui::Button("Reconnect devices")) {
+                // The startup copy reopens the real devices; this window looks again too.
+                const bool asked = g_backgroundRunning && Handover::RequestReconnect();
                 manager.DetectDevices();
                 leaveScreenToStartupCopy();
                 selected = -1;
                 colourFor = -2;
                 multiSelected.clear();
-                setStatus("Devices rescanned.");
+                setStatus(asked ? "Reconnecting every device." : "Looked for devices again.");
             }
         }
         ImGui::Spacing();
@@ -703,7 +735,7 @@ int main(int, char**) {
                 static double lastLivePreview = -10.0;
                 if (glfwGetTime() - lastLivePreview > 0.5) {  // same rate as the cooler
                     lastLivePreview = glfwGetTime();
-                    const HostReadings host = hostSensors->Read();
+                    const HostReadings& host = readHost();
                     const std::time_t t = std::time(nullptr);
                     std::tm local{};
 #ifdef _WIN32
@@ -835,7 +867,9 @@ int main(int, char**) {
                         sp.style = screenStyle;
                         sp.metrics = selectedMetrics;
                         sp.customText = customText;
-                        PresetManager::SaveScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp);
+                        setStatus(PresetManager::SaveScreenPreset(PresetManager::ScreenPresetPath(screenPresetName), sp)
+                                      ? "Screen preset saved."
+                                      : "Could not save the screen preset.");
                     }
                     ImGui::SameLine();
                     if (ImGui::Button("Load preset")) {
@@ -885,7 +919,8 @@ int main(int, char**) {
                 }
                 ImGui::NewLine();
                 ImGui::SameLine(labelW);
-                ImGui::Checkbox("Load last profile when this window opens", &loadLastOnStartup);
+                if (ImGui::Checkbox("Load last profile when this window opens", &settings.loadLastProfile))
+                    SaveGuiSettings(settings);
 
                 ImGui::Spacing();
                 ImGui::SeparatorText("Effect preset");
@@ -902,8 +937,9 @@ int main(int, char**) {
                     p.effect.saturation = globalSaturation;
                     p.effect.speed = globalSpeed;
                     p.effect.reverse = globalReverse;
-                    PresetManager::SaveEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p);
-                    setStatus("Effect saved.");
+                    setStatus(PresetManager::SaveEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p)
+                                  ? "Effect saved."
+                                  : "Could not save the effect. Use letters, digits, spaces, - _ or . in the name.");
                 }
                 ImGui::SameLine();
                 if (ImGui::Button("Load effect")) {
@@ -911,22 +947,31 @@ int main(int, char**) {
                     if (PresetManager::LoadEffectPreset(PresetManager::EffectPresetPath(effectPresetName), p)) {
                         manager.SetAllEffect(p.effect);
                         setStatus("Effect loaded on all devices.");
+                    } else {
+                        setStatus("No effect with that name.");
                     }
                 }
 
                 ImGui::Spacing();
                 ImGui::SeparatorText("Backup");
-                if (ImGui::Button("Export settings")) {
-                    Config::ExportAll("closedrgb_export.cfg");
-                    setStatus("Exported to closedrgb_export.cfg.");
+                Muted(("Copies every profile, preset and setting to " + Config::BackupDir() +
+                       ". Restoring replaces the current ones, startup lighting included.").c_str());
+                if (ImGui::Button("Back up settings")) {
+                    setStatus(Config::Backup() ? "Settings backed up." : "Could not back up the settings.");
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Import settings")) {
-                    if (Config::ImportAll("closedrgb_export.cfg")) {
-                        manager.LoadDefaults();
-                        manager.ApplyDefaults();
+                if (ImGui::Button("Restore settings")) {
+                    if (Config::RestoreBackup()) {
+                        if (manager.LoadDefaults()) manager.ApplyDefaults();
+                        manager.LoadAndApplyProfile(Config::ProfilePath("Startup", true));
+                        const GuiSettings restored = LoadGuiSettings();
+                        if (restored.scale != uiScale) pendingScale = restored.scale;
+                        settings = restored;
+                        screenModeIndex = static_cast<int>(RyujinLCDController::ConfiguredScreenMode());
                         colourFor = -2;
-                        setStatus("Imported closedrgb_export.cfg.");
+                        setStatus("Settings restored.");
+                    } else {
+                        setStatus("Could not restore: there is no backup, or a file could not be written.");
                     }
                 }
                 ImGui::EndTabItem();
@@ -938,7 +983,7 @@ int main(int, char**) {
                 Heading("Settings");
                 ImGui::SeparatorText("Appearance");
                 {
-                    static const float kSizes[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f};
+                    static const float kSizes[] = {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f, 3.5f, 4.0f};
                     char label[16];
                     std::snprintf(label, sizeof(label), "%d%%", static_cast<int>(uiScale * 100 + 0.5f));
                     Row("UI size", labelW);
@@ -959,13 +1004,19 @@ int main(int, char**) {
                     }
                 }
                 ImGui::SeparatorText("Window");
-                if (ImGui::Button("Minimize to tray")) TrayManager::MinimizeToTray();
+                Muted("The startup copy keeps your lighting running from its icon in the taskbar's notification area. "
+                      "You can close this window; click the icon to open it again.");
                 ImGui::Checkbox("Animate effects in this window", &autoUpdateEffects);
 
                 ImGui::SeparatorText("Experimental");
-                Muted("These are early features and may not do much yet.");
-                ImGui::Checkbox("Audio reactive", &useAudioReactive);
-                ImGui::Checkbox("Colour from system stats", &useStatMapping);
+                if (ImGui::Checkbox("Colour from temperature (blue 30 °C to red 90 °C)", &useStatMapping) && useStatMapping &&
+                    !readHost().cpuC && !hostNow.gpuC) {
+                    useStatMapping = false;
+                    setStatus("No CPU or GPU temperature available.");
+                }
+                Muted("Uses the CPU temperature when this window can read it, otherwise the GPU's.");
+                ImGui::Checkbox("Audio demo (made-up beat, does not listen to sound yet)", &useAudioReactive);
+                Muted("Sync groups are not used by the effects yet.");
                 Row("Sync group", labelW);
                 ImGui::InputText("##sgname", syncGroupName, sizeof(syncGroupName));
                 for (size_t i = 0; i < devices.size(); ++i) {
@@ -1023,14 +1074,13 @@ int main(int, char**) {
             lastAudioUpdate = now;
         }
         if (useStatMapping) {
-            SystemStats dummy;
-            dummy.cpuTempC = 59.0f;
-            dummy.gpuClockMHz = 3103.0f;
-            dummy.ramClockMHz = 3000.0f;
-            dummy.cpuClockMHz = 5425.0f;
-            dummy.fps = 165.0f;
-            Color c = statMapper.Map(dummy);
-            manager.SetAllColor(c.r, c.g, c.b);
+            const HostReadings& host = readHost();
+            if (host.cpuC || host.gpuC) {
+                SystemStats stats;
+                stats.cpuTempC = host.cpuC ? *host.cpuC : *host.gpuC;
+                const Color c = statMapper.Map(stats);
+                manager.SetAllColor(c.r, c.g, c.b);
+            }
         }
         if (autoUpdateEffects) manager.UpdateEffects();
         sync.Advance(0.016f);

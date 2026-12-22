@@ -1,24 +1,18 @@
-# ASUS Ryujin II LCD — Custom Screen
+# ASUS Ryujin II / III Screen
 
-## ROG Grid Layout
-A new layout that matches the current ASUS screen shown in your photo:
+Choose what the cooler shows on the window's **Cooler screen** tab or with `ClosedRGB_CLI --lcd-mode`:
 
-| Region       | Metric          |
-|--------------|-----------------|
-| Top-left     | CPU Temperature |
-| Under temp   | Date + Time     |
-| Top-right    | GPU Clock       |
-| Middle-right | Memory Clock    |
-| Bottom-left  | CPU Clock       |
-| Bottom-right | Game FPS        |
-| Accent       | ROG style mark  |
+| Mode | What it shows |
+|---|---|
+| `stream` | ClosedRGB's live screen: CPU temperature, clock and load, sent twice a second as 320x240 pictures (Windows). Verified on the Ryujin III WB. |
+| `text` | The screen's built-in text page: CPU and GPU temperature, plus the fan (III) or liquid temperature and pump (II). |
+| `off` (default) | Leaves the screen to other programs such as AIDA64. |
 
-Select **ROG Grid** in the Layout dropdown to use it.
+- The startup copy drives the screen and follows the setting within a few seconds.
+- It waits while another program holds the screen, and returns it to the ROG animation when it stops.
+- The CPU temperature needs Administrator rights and PawnIO, or AIDA64's shared memory.
+- Pump, fan, display power, media and firmware commands are never sent. Nothing is stored on the cooler.
+- `--lcd-preview file.bmp` saves the live screen as a picture.
 
-## Other Layouts
-Stats, Clock, Minimal, Bars, Waveform, Custom Text, Custom Mix, Gauges, Dials are still available.
-
-## Notes
-- FPS is intended to be game FPS (foreground process), not desktop/second-monitor refresh.
-- Font scale and free fonts still apply where supported.
-- Real frame upload to the Ryujin II still requires the USB protocol.
+The older layouts (Stats, Clock, Minimal, Bars, Waveform, ROG Grid, Custom Text, Custom Mix, Gauges,
+Dials) are only a preview in the window, with made-up numbers. They are not sent to the cooler.

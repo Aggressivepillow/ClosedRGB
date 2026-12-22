@@ -25,6 +25,9 @@ public:
     // pal[1..] or a black dropout.
     static Color SolidGlitchColorAt(const std::vector<Color>& pal, float seconds, float interval = 15.0f);
 
+    // Breathing's brightness (0..1) at time `t`.
+    static float BreathingLevel(float t);
+
     float GetElapsed() const;
 
 private:

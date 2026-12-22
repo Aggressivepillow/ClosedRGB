@@ -175,6 +175,11 @@ std::vector<Color> SolidGlitchStrip(const std::vector<Color>& pal, const GlitchS
 
 }  // namespace
 
+float EffectEngine::BreathingLevel(float t) {
+    // Never below 0: a negative level would wrap round to a bright flash.
+    return Clamp01(0.5f + 0.5f * std::sin(t * 2.0f));
+}
+
 Color EffectEngine::Update() {
     float t = GetElapsed() * current_.speed;
     if (current_.reverse) t = -t;
@@ -187,7 +192,7 @@ Color EffectEngine::Update() {
             break;
 
         case EffectType::Breathing: {
-            float pulse = 0.4f + 0.6f * std::sin(t * 2.0f);
+            const float pulse = BreathingLevel(t);
             result = Color(
                 static_cast<uint8_t>(current_.color.r * pulse),
                 static_cast<uint8_t>(current_.color.g * pulse),

@@ -11,7 +11,7 @@ Devices detected by OpenRGB (PawnIO + admin). These are the ones targeted for Cl
 - **Locations shown:**
   - I2C: PawnIO SMBus PIIX4 0, address `0x70`
   - I2C: PawnIO SMBus PIIX4 0, address `0x72`
-- **Note:** You have 4 physical sticks. OpenRGB commonly groups them by channel/controller, so only 2 devices appear. Both addresses still control the lighting for the kit.
+- **Note:** OpenRGB listed 2 of the 4 sticks. ClosedRGB finds and drives all four, at `0x70`-`0x73`.
 
 ## MSI Radeon RX 6700 XT Gaming X
 - **Vendor:** MSI
@@ -45,7 +45,6 @@ Devices detected by OpenRGB (PawnIO + admin). These are the ones targeted for Cl
 
 ## Notes
 - Lian Li Uni Hub - SL Infinity is present but deferred (last).
-- Ryujin II LCD is not listed here; it requires a separate USB capture for the screen protocol.
+- The cooler is an ASUS ROG Ryujin III WB (`0B05:1B51`), which OpenRGB does not list. See [RYUJIN_LCD.md](RYUJIN_LCD.md).
 - SMBus devices (ENE DRAM) require PawnIO + admin on Windows.
-- 4 RAM sticks → 2 OpenRGB devices is expected behavior.
 - Mirror fan on ARGB header = controlled via motherboard, not Uni Hub.

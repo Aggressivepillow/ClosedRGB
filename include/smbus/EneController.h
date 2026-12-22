@@ -67,6 +67,8 @@ public:
     int LedCount() const { return ledCount_; }
     bool Supported() const { return supported_; }
     std::string Error() const { return error_; }
+    // Init() failed because a read failed, so trying again may work.
+    bool ReadFailed() const { return readFailed_; }
 
     // Direct (software) mode on/off. Off returns the stick to its own effect.
     bool SetDirect(bool on);
@@ -83,5 +85,6 @@ private:
     int ledCount_ = 0;
     uint16_t directReg_ = kRegColorsDirectV2;
     bool supported_ = false;
+    bool readFailed_ = false;
     std::string error_;
 };

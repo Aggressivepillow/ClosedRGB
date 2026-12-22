@@ -417,3 +417,32 @@ TEST(GigabyteIT5711Device, OnboardFollowsHeadersUntilSetSeparately) {
     }
     EXPECT_TRUE(sawOnboard);
 }
+
+TEST(GigabyteIT5711Device, SameColourIsSentAgainAfterAPause) {
+    auto st = std::make_shared<FakeIt5711State>();
+    {
+        GigabyteIT5711 dev(FactoryFor(st));
+        ASSERT_TRUE(dev.Detect());
+        HardwareOutput::SetEnabled(true);
+        dev.SetColor(10, 20, 30);
+        dev.Tick();
+        ASSERT_TRUE(dev.GetStatus().live);
+        const size_t before = st->sent.size();
+
+        HardwareOutput::SetLightingPaused(true);  // the GUI takes over
+        dev.Tick();
+        EXPECT_FALSE(dev.GetStatus().live);
+        HardwareOutput::SetLightingPaused(false);
+        dev.SetColor(10, 20, 30);  // same colour as before
+        // Reopening waits 5 s after the previous open.
+        for (int i = 0; i < 80 && !dev.GetStatus().live; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        EXPECT_TRUE(dev.GetStatus().live);
+        EXPECT_EQ(dev.GetStatus().colorsSent, 2);
+        HardwareOutput::SetEnabled(false);
+        dev.Tick();
+        EXPECT_GT(st->sent.size(), before);
+    }
+    HardwareOutput::SetLightingPaused(false);
+    HardwareOutput::SetEnabled(false);
+}

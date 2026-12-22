@@ -3,19 +3,38 @@
 #include "controllers/GigabyteIT5711.h"
 #include "controllers/ENE_DRAM.h"
 #include "controllers/CorsairCommanderCoreXT.h"
+#include "controllers/HidProbe.h"
+#include "controllers/HidTransport.h"
 #include "controllers/RyujinLCDController.h"
 #include "Config.h"
 #include "smbus/RamLighting.h"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <map>
+#include <system_error>
+#include <utility>
 
 namespace {
 const Color kDefaultColor(114, 140, 217);
 
+bool FileExists(const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+}
+
 float Clamp01(float v) { return std::max(0.0f, std::min(1.0f, v)); }
+
+// A real (not simulated) device of this kind is registered.
+template <typename T>
+bool HasDevice(const std::vector<std::unique_ptr<RGBDevice>>& devices) {
+    for (const auto& d : devices) {
+        if (dynamic_cast<const T*>(d.get()) && !d->IsSimulated()) return true;
+    }
+    return false;
+}
 
 float WrapHue(float hue) {
     float h = std::fmod(hue, 1.0f);
@@ -35,10 +54,10 @@ int DeviceManager::FindDevice(const std::string& name) const {
 }
 
 void DeviceManager::DetectDevices() {
-    // Keep current default colors across a rescan, keyed by device name.
-    std::map<std::string, Color> previous;
+    // Keep current colors and effects across a rescan, keyed by device name.
+    std::map<std::string, std::pair<Color, Effect>> previous;
     for (size_t i = 0; i < devices_.size() && i < defaultColors_.size(); ++i) {
-        previous[devices_[i]->GetName()] = defaultColors_[i];
+        previous[devices_[i]->GetName()] = {defaultColors_[i], currentEffects_[i]};
     }
 
     devices_.clear();
@@ -80,10 +99,10 @@ void DeviceManager::DetectDevices() {
         if (device->IsSimulated()) ++simulated;
 
         auto it = previous.find(device->GetName());
-        defaultColors_.push_back(it != previous.end() ? it->second : kDefaultColor);
+        defaultColors_.push_back(it != previous.end() ? it->second.first : kDefaultColor);
 
         effectEngines_.push_back(std::make_unique<EffectEngine>());
-        Effect def = EffectManager::GetDefault();
+        Effect def = it != previous.end() ? it->second.second : EffectManager::GetDefault();
         effectEngines_.back()->SetEffect(def);
         currentEffects_.push_back(def);
 
@@ -92,6 +111,28 @@ void DeviceManager::DetectDevices() {
 
     LOG_INFO("Detection complete. " << devices_.size() << " device(s) registered"
              << (simulated ? " (" + std::to_string(simulated) + " simulated)" : std::string()) << ".");
+}
+
+std::vector<std::string> DeviceManager::NotConnected() const {
+    std::vector<std::string> out;
+    if (!HasDevice<GigabyteIT5711>(devices_)) out.push_back("motherboard lights");
+    if (!HasDevice<CorsairCommanderCoreXT>(devices_)) out.push_back("Commander Core XT");
+    if (!HasDevice<ENE_DRAM>(devices_)) out.push_back("RAM");
+    if (!HasDevice<RyujinLCDController>(devices_)) out.push_back("cooler screen");
+    return out;
+}
+
+bool DeviceManager::MissingDeviceAppeared() const {
+    if (!HasDevice<GigabyteIT5711>(devices_) &&
+        ProbeHid(GigabyteIT5711::VID, GigabyteIT5711::PID) == HidPresence::Found) return true;
+    if (!HasDevice<CorsairCommanderCoreXT>(devices_) &&
+        ProbeHid(CorsairCommanderCoreXT::VID, CorsairCommanderCoreXT::PID) == HidPresence::Found) return true;
+    if (!HasDevice<RyujinLCDController>(devices_)) {
+        for (const auto& m : RyujinII::Models()) {
+            if (!FindHidPath(RyujinII::kVid, m.pid, RyujinII::kInterface, 0, 0).empty()) return true;
+        }
+    }
+    return false;
 }
 
 bool DeviceManager::SetColor(int deviceIndex, uint8_t r, uint8_t g, uint8_t b) {
@@ -153,6 +194,13 @@ bool DeviceManager::SaveDefaults(const std::string& path) const {
         p.color = defaultColors_[i];
         p.mode = "Static";
         profiles.push_back(p);
+    }
+    // Keep what was saved for devices that are not connected right now.
+    std::vector<DeviceProfile> old;
+    if (FileExists(path) && Config::Load(path, old)) {
+        for (const auto& o : old) {
+            if (FindDevice(o.name) < 0) profiles.push_back(o);
+        }
     }
     return Config::Save(path, profiles);
 }
@@ -272,6 +320,13 @@ bool DeviceManager::SaveProfile(const std::string& path, const std::string& name
         s.color = (i < defaultColors_.size()) ? defaultColors_[i] : kDefaultColor;
         s.effect = (i < currentEffects_.size()) ? currentEffects_[i] : EffectManager::GetDefault();
         p.devices.push_back(s);
+    }
+    // Keep what was saved for devices that are not connected right now.
+    Profile old;
+    if (FileExists(path) && ProfileManager::Load(path, old)) {
+        for (const auto& o : old.devices) {
+            if (FindDevice(o.deviceName) < 0) p.devices.push_back(o);
+        }
     }
     return ProfileManager::Save(path, p);
 }

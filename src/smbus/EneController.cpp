@@ -70,6 +70,7 @@ bool EneController::IsKnownVersion(const std::string& v, uint16_t& directReg) {
 
 bool EneController::Init() {
     supported_ = false;
+    readFailed_ = false;
     if (!bus_.Allowed(address_)) {
         error_ = "address not verified as an ENE chip";
         return false;
@@ -78,6 +79,7 @@ bool EneController::Init() {
     for (int i = 0; i < 16; ++i) {
         const int v = bus_.RegisterRead(address_, static_cast<uint16_t>(kRegDeviceName + i));
         if (v < 0) {
+            readFailed_ = true;
             error_ = "could not read the version string";
             return false;
         }
@@ -100,6 +102,7 @@ bool EneController::Init() {
     for (int i = 0; i < 64; ++i) {
         const int v = bus_.RegisterRead(address_, static_cast<uint16_t>(kRegConfigTable + i));
         if (v < 0) {
+            readFailed_ = true;
             error_ = "could not read the config table";
             return false;
         }

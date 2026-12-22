@@ -1,23 +1,18 @@
-# GUI Feature Status
+# The ClosedRGB Window
 
-## Fully Wired in GUI
-- Device list with multi-select checkboxes
-- "Apply to selected only" option
-- Global and per-device color, effects, brightness, hue, saturation, speed, reverse
-- Effect presets (save/load)
-- Screen presets (save/load)
-- Profiles (save/load, last on startup)
-- Config export/import
-- Theme toggle (Dark / Light)
-- Minimize to tray button
-- Fan speed slider (shows when Corsair device is selected)
-- Ryujin layouts, fonts, font scale, metrics, gauge styles
-- Log viewer (F1 hotkey toggles it)
-- Auto-update effects and screen
+- **Top bar:** who is driving the lights (this window, the startup copy, or nobody), and
+  **Reconnect devices**, which also asks the startup copy to reopen the real devices.
+- **Devices:** every device with its state and current colours. Pick one, or "All devices".
+- **Lighting:** colour, quick picks, effect, brightness, speed, saturation, hue shift and reverse.
+  "Show changes on my PC live" drives the pump and motherboard lights from this window.
+  "Save as startup lighting" is what the startup copy shows, RAM included.
+- **Cooler screen:** what the Ryujin shows, with a live preview. The older layouts are a preview only.
+- **Profiles:** save and load lighting profiles and effect presets, choose whether the last profile is
+  loaded when the window opens, and back up or restore all settings (`backup` in the settings folder).
+- **Settings:** UI size, theme, and experimental options. "Colour from temperature" follows the CPU
+  temperature when the window can read it, otherwise the GPU's. The audio option is a demo signal, and
+  sync groups are not used by the effects yet.
+- **Log:** the last 200 lines.
 
-## Notes
-- Preset folders (`presets/effects/` and `presets/screens/`) are created on first save.
-- Tray is a stub (logs the action; real OS tray integration can be added later).
-- Fan control is a stub that logs the speed.
-
-All requested useful features are now exposed in the GUI.
+Opening ClosedRGB again brings up the window that is already open. Closing it leaves the startup copy
+and its tray icon running.

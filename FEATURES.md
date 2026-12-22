@@ -1,33 +1,25 @@
-# ClosedRGB Feature List
+# ClosedRGB Features
 
-## Core
-- Standalone C++17 + CMake
-- Dark grey + lilac ImGui GUI
-- Device detection stubs (Gigabyte, G.Skill, Corsair, Ryujin II)
-- Effects with speed, brightness, hue, saturation, reverse
-- Profiles + defaults + last-profile-on-startup
-- Config export/import
-- Log viewer
+## Lighting
+- Gigabyte X870E AORUS PRO X3D ICE: three ARGB headers, plus the onboard LEDs as their own device
+- G.Skill Trident Z Royal DDR5: per LED, four sticks (Administrator + PawnIO)
+- Corsair Commander Core XT: pump lights, with every fan and pump port held at a fixed 100%
+- 13 software effects ([EFFECTS.md](EFFECTS.md)) with speed, brightness, hue, saturation and reverse
+- Startup lighting restored at every Windows login
 
-## Ryujin Screen
-- Layouts: Stats, Clock, Minimal, Bars, Waveform, Custom Text, Custom Mix, Gauges, Dials
-- Mix-and-match metrics
-- Font styles + free font selection (TTF-ready)
-- Font scale
-- Gauge styles: Arc, Circle, Bar, Radial, Needle
+## Cooler screen (ASUS Ryujin II / III)
+- Live screen with CPU temperature, clock and load, or the built-in text page, or off
+- See [RYUJIN_LCD.md](RYUJIN_LCD.md)
 
-## New Features Added
-- **Effect presets** — save/load full effect + controls
-- **Screen presets** — save/load layout + style + metrics
-- **Hotkeys** — register and trigger actions by key
-- **Fan control stubs** — speed and curve for Corsair Commander
-- **Multi-select** — apply changes to selected devices only
-- **Theme toggle** — dark / light
-- **Startup minimized** option
-- **Layout thumbnail preview** (placeholder)
+## Tray icon (Windows)
+- Click it, or choose **Open ClosedRGB**, to bring up the window
+- **Reconnect devices** reopens every device and applies the startup lighting
+- **Exit** stops ClosedRGB until the next login; the devices go back to their own lighting
 
-## Still Waiting On
-- Real device IDs and protocols
-- Actual Ryujin LCD USB frame push
-- Real system stats source
-- True TTF glyph rasterization
+## Window
+See [GUI_FEATURES.md](GUI_FEATURES.md).
+
+## Not finished
+- Audio reactive lighting (a demo signal only) and sync groups (stored, not used)
+- Hotkeys and fan curves (placeholders, not in the window)
+- Drawing with downloaded TTF fonts in the older screen layouts

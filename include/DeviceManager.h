@@ -11,7 +11,13 @@
 
 class DeviceManager {
 public:
+    // Closes every device and looks for them again. Colours and effects are
+    // kept for devices with the same name.
     void DetectDevices();
+    // Kinds of supported hardware that are not driven for real right now.
+    std::vector<std::string> NotConnected() const;
+    // True if a USB device missing from the last DetectDevices() is there now.
+    bool MissingDeviceAppeared() const;
 
     // Set a static color on one device (index from GetDevices()) or on all.
     // Also becomes that device's default color and replaces its effect.
@@ -24,6 +30,7 @@ public:
     // Default color persistence. Without a path, uses defaults.cfg in the
     // settings folder (Config::PathFor). Saved colors are matched to devices
     // by name, so adding or reordering devices does not mix them up.
+    // Saving keeps the file's entries for devices that are not registered now.
     bool SaveDefaults() const;
     bool SaveDefaults(const std::string& path) const;
     bool LoadDefaults();
@@ -45,7 +52,7 @@ public:
     void SetReverse(int deviceIndex, bool reverse);
     void SetAllReverse(bool reverse);
 
-    // Profiles
+    // Profiles. Saving over one keeps its entries for devices not registered now.
     bool SaveProfile(const std::string& path, const std::string& name) const;
     bool LoadAndApplyProfile(const std::string& path);
 

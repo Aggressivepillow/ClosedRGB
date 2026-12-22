@@ -5,7 +5,8 @@ Builds the latest ClosedRGB, runs the unit tests, then runs the hardware
 self-test (`ClosedRGB_CLI --selftest --live`): the Corsair Commander Core XT
 flashes red, green, blue and white, fans are checked for spinning and fixed
 100%, the temperature probe is read, and the Commander is returned to hardware
-mode. Prints PASS/FAIL and saves `%APPDATA%\ClosedRGB\selftest-report.txt`.
+mode. It pauses the startup copy first and starts it again afterwards, which can ask for
+Administrator rights. Prints PASS/FAIL and saves `%APPDATA%\ClosedRGB\selftest-report.txt`.
 Needs Git, CMake and the Visual Studio Build Tools (C++ workload). Close iCUE first.
 
 # HID Probe Tool
@@ -60,8 +61,8 @@ Use this as the starting point for implementing the real HID protocol in the con
 
 ## install_startup.bat / remove_startup.bat (Windows)
 Builds ClosedRGB, asks for the theme (Enter) or one colour for everything and saves it. Then
-one UAC prompt runs `startup_task.ps1` as Administrator: it copies `ClosedRGB_Background.exe`
-and `SmbusPIIX4.bin` to `%ProgramFiles%\ClosedRGB` (only Administrators can change it, since the
+one UAC prompt runs `startup_task.ps1` as Administrator: it copies `ClosedRGB_Background.exe`,
+`ClosedRGB_GUI.exe` (opened from the tray icon) and the PawnIO modules to `%ProgramFiles%\ClosedRGB` (only Administrators can change it, since the
 program runs elevated) and registers a `ClosedRGB` scheduled task (at your login, highest
 privileges, no time limit), then starts it. Administrator rights are what PawnIO needs for the
 RAM. If you decline the prompt, it falls back to a Startup-folder shortcut to a copy in
