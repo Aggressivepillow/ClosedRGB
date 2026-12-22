@@ -89,6 +89,43 @@ jobs:
           rc=0; timeout -k 2 -s INT 3 "$cli" --background || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 124 ] || [ $rc -eq 137 ]
           printf 'list\neffect Color Cycle\neffect 9 x\ncolor 300 1 1\nhex zzz\nprofile save ../x\nprofile save CI Test\nprofile load CI Test\nstatus\nquit\n' | "$cli"
 
+      # Last: this installs PawnIO, and the self-test above expects none.
+      - name: Install the release package on a PC without PawnIO
+        if: runner.os == 'Windows'
+        shell: powershell  # 5.1, what install.bat uses
+        run: |
+          $ErrorActionPreference = "Stop"
+          $lib = "$env:ProgramFiles\PawnIO\PawnIOLib.dll"
+          if (Test-Path $lib) { throw "PawnIO is already on the runner; this step would test nothing" }
+          & release\package.ps1 -Out package
+          $task = "package\tools\startup_task.ps1"
+          $user = "$env:USERDOMAIN\$env:USERNAME"
+          foreach ($run in "fresh", "again") {
+            powershell -NoProfile -ExecutionPolicy Bypass -File $task -Source package -User $user
+            "$run install: exit code $LASTEXITCODE"
+            if ($LASTEXITCODE -notin 0, 3010) { throw "$run install failed" }
+            foreach ($f in $lib, "$env:ProgramFiles\ClosedRGB\ClosedRGB_Background.exe", "$env:ProgramFiles\ClosedRGB\ClosedRGB_GUI.exe") {
+              if (-not (Test-Path $f)) { throw "missing $f" }
+            }
+            if (Test-Path "$env:ProgramFiles\ClosedRGB\PawnIO_setup.exe") { throw "installer copy left behind" }
+          }
+          Get-ScheduledTask -TaskName ClosedRGB | Out-Null
+          & package\ClosedRGB_CLI.exe --ram-scan  # shows how far PawnIO gets here; a runner has no such RAM
+          powershell -NoProfile -ExecutionPolicy Bypass -File $task -Remove
+          if ($LASTEXITCODE -ne 0) { throw "uninstall failed" }
+          if (Test-Path "$env:ProgramFiles\ClosedRGB") { throw "ClosedRGB files left behind" }
+          if (-not (Test-Path $lib)) { throw "uninstall removed PawnIO, which other programs may use" }
+          # A damaged installer must be refused, without stopping the ClosedRGB install.
+          $p = Start-Process "$env:ProgramFiles\PawnIO\uninstall.exe" -ArgumentList "-uninstall", "-silent" -Wait -PassThru
+          "PawnIO uninstall: exit code $($p.ExitCode)"
+          if (Test-Path $lib) { throw "could not remove PawnIO for the next check" }
+          Add-Content package\tools\PawnIO_setup.exe "x"
+          powershell -NoProfile -ExecutionPolicy Bypass -File $task -Source package -User $user
+          if ($LASTEXITCODE -ne 2) { throw "damaged installer: expected exit code 2, got $LASTEXITCODE" }
+          if (Test-Path $lib) { throw "a damaged installer was run" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File $task -Remove
+          exit $LASTEXITCODE
+
   sanitizers:
     name: Linux sanitizers (${{ matrix.sanitizer }})
     runs-on: ubuntu-latest

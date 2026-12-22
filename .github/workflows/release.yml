@@ -33,18 +33,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = "${{ github.ref_name }}"
           $out = "ClosedRGB-$tag-windows-x64"
-          New-Item -ItemType Directory -Force -Path "$out\tools" | Out-Null
-          foreach ($exe in "ClosedRGB_CLI.exe", "ClosedRGB_Background.exe", "ClosedRGB_GUI.exe") {
-            $p = Join-Path "build\Release" $exe
-            if (-not (Test-Path $p)) { throw "missing $p" }
-            Copy-Item $p $out
-          }
-          Get-ChildItem "build\Release" -Filter *.dll | Copy-Item -Destination $out
-          Copy-Item dependencies\PawnIO\SmbusPIIX4.bin, dependencies\PawnIO\AMDFamily17.bin $out
-          Copy-Item tools\startup_task.ps1 "$out\tools"
-          Copy-Item release\install.bat, release\uninstall.bat $out
-          Copy-Item LICENSE, NOTICE, README.md, PROTOCOLS.md, .github\RELEASE_NOTES.md $out
-          Copy-Item dependencies\README.md "$out\DEPENDENCIES.md"
+          & release\package.ps1 -Out $out
           Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
           (Get-FileHash "$out.zip" -Algorithm SHA256).Hash.ToLower() + "  $out.zip" | Out-File -Encoding ascii "$out.zip.sha256"
           "ZIP=$out.zip" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV

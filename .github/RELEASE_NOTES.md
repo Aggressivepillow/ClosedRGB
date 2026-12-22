@@ -1,8 +1,8 @@
-# ClosedRGB 1.0.3
+# ClosedRGB 1.0.4
 
-- **Tray icon** for the startup copy: click it to open the window, or right-click for **Reconnect devices** and **Exit**. It also reconnects by itself after sleep, and when a missing USB device turns up after login.
-- The window is now included in the installer, starts bigger (250%, up to 400% in Settings) and says when the startup copy is not running.
-- Fixes: motherboard colours are sent again after the window lets go, Breathing no longer flashes at its dimmest point, saving keeps the lighting of disconnected devices, and RAM sticks are tried again if their first read fails.
+- **One download for a fresh PC**: the zip now includes the PawnIO driver's installer, and `install.bat` runs it if the PC has no PawnIO. An installed PawnIO is left as it is.
+- The programs no longer need Microsoft's Visual C++ runtime.
+- `install.bat` now says so when you decline the Administrator prompt, when Windows needs a restart, or when PawnIO could not be installed.
 - The audio option and sync groups do not work yet.
 
 This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.
@@ -21,12 +21,13 @@ ClosedRGB is a small, standalone RGB and cooler-screen controller for one specif
 Static, Color Fade, Pattern, Spin, Glitch (a starry twinkle with cyberpunk bursts) and **Solid Glitch** (one solid colour broken by a glitch every N seconds). Brightness is set per device.
 
 ## Install (Windows x64)
-1. Install [PawnIO](https://pawnio.eu/). It's needed for RAM lighting and the CPU temperature.
-2. Unzip the release anywhere.
-3. Pick your lighting in `ClosedRGB_GUI.exe` and press **Save as startup lighting**, or use `ClosedRGB_CLI.exe --help`.
-4. Run `install.bat`. After one UAC prompt, ClosedRGB runs at every login from `%ProgramFiles%\ClosedRGB`.
-5. To remove it, run `uninstall.bat`. Your settings in `%APPDATA%\ClosedRGB` are kept.
+1. Unzip the release anywhere.
+2. Pick your lighting in `ClosedRGB_GUI.exe` and press **Save as startup lighting**, or use `ClosedRGB_CLI.exe --help`.
+3. Run `install.bat`. After one UAC prompt, it installs the included [PawnIO](https://pawnio.eu/) 2.2.0 driver if the PC has none (needed for RAM lighting and the CPU temperature), and ClosedRGB runs at every login from `%ProgramFiles%\ClosedRGB`.
+4. To remove it, run `uninstall.bat`. Your settings in `%APPDATA%\ClosedRGB` and PawnIO are kept.
+
+Nothing else needs to be installed. The window needs your graphics card's normal driver (OpenGL 3.0).
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.3-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.0.4-windows-x64.zip.sha256` holds the zip's SHA-256.

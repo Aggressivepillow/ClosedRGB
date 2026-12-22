@@ -9,8 +9,8 @@
 #   3. Asks once for Administrator rights (UAC) and, through startup_task.ps1,
 #      installs ClosedRGB_Background.exe (no window) to
 #      %ProgramFiles%\ClosedRGB with a scheduled task that starts it at login
-#      as Administrator, then starts it now. Administrator rights are needed
-#      for the RAM (PawnIO SMBus); the motherboard and pump work without.
+#      as Administrator, installs PawnIO if it is missing, then starts it
+#      now. Administrator rights are needed for the RAM (PawnIO SMBus); the motherboard and pump work without.
 #      If you say No to the prompt, it falls back to the old Startup-folder
 #      shortcut (no admin, RAM not controlled).
 # Pump/fan safety is unchanged: every Commander port stays at fixed 100%.
@@ -37,15 +37,15 @@ function Remove-OldShortcut {
     if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-# Runs startup_task.ps1 as Administrator. Returns $true if it succeeded,
-# $false if it failed or the UAC prompt was declined.
+# Runs startup_task.ps1 as Administrator. Returns its exit code (listed there),
+# or 1 if the UAC prompt was declined.
 function Invoke-TaskScript([string[]]$taskArgs) {
     $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$taskScript`"") + $taskArgs
     try {
         $p = Start-Process -FilePath "powershell.exe" -ArgumentList $argList -Verb RunAs -Wait -PassThru
-        return $p.ExitCode -eq 0
+        return $p.ExitCode
     } catch {
-        return $false
+        return 1
     }
 }
 
@@ -57,7 +57,7 @@ if ($Remove) {
     Remove-OldShortcut
     if ($taskExists) {
         Write-Host "Windows will ask for Administrator rights to remove the login task." -ForegroundColor Yellow
-        if (-not (Invoke-TaskScript @("-Remove"))) {
+        if ((Invoke-TaskScript @("-Remove")) -ne 0) {
             Write-Host "Could not remove the ClosedRGB task (prompt declined?). Run this again." -ForegroundColor Red
             exit 1
         }
@@ -131,7 +131,8 @@ Write-Host "Windows will now ask for Administrator rights, so ClosedRGB can also
 Write-Host "lighting at each login. Say No to skip the RAM (everything else still works)." -ForegroundColor Yellow
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $buildDir = Split-Path $bg
-if (Invoke-TaskScript @("-Source", "`"$buildDir`"", "-User", "`"$user`"")) {
+$taskResult = Invoke-TaskScript @("-Source", "`"$buildDir`"", "-User", "`"$user`"")
+if ($taskResult -in 0, 2, 3010) {
     Remove-OldShortcut
     $mode = "task"
 } else {
@@ -153,7 +154,9 @@ if (Invoke-TaskScript @("-Source", "`"$buildDir`"", "-User", "`"$user`"")) {
 Start-Sleep -Seconds 13
 if (Get-Process -Name "ClosedRGB_Background" -ErrorAction SilentlyContinue) {
     Write-Host "`nDONE. ClosedRGB is running and will start at every login." -ForegroundColor Green
-    if ($mode -eq "task") { Write-Host "It runs as Administrator, so the RAM lighting is included." }
+    if ($mode -eq "task" -and $taskResult -eq 0) { Write-Host "It runs as Administrator, so the RAM lighting is included." }
+    if ($taskResult -eq 3010) { Write-Host "Restart Windows to finish installing PawnIO (RAM lighting)." -ForegroundColor Yellow }
+    if ($taskResult -eq 2) { Write-Host "PawnIO could not be installed, so the RAM is not controlled. Get it from https://pawnio.eu" -ForegroundColor Yellow }
 } else {
     Write-Host "`nClosedRGB did not stay running. Log:" -ForegroundColor Red
 }

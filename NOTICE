@@ -20,3 +20,7 @@ under the GNU General Public License version 2.
 The PawnIO modules (SmbusPIIX4.bin, AMDFamily17.bin) are separate works
 under LGPL-2.1-or-later. See dependencies/README.md (DEPENDENCIES.md in a
 release) for where they come from.
+
+A release also contains the unmodified installer of PawnIO
+(tools/PawnIO_setup.exe), a separate work, Copyright (C) namazso, under
+GPL-2.0-or-later with exceptions. Source: https://github.com/namazso/PawnIO

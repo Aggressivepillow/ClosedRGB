@@ -61,6 +61,10 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 `sudo apt install libhidapi-dev`; the GUI also needs `libgl1-mesa-dev` and the X11 dev packages
 (`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev`).
 
+## Install on another PC
+Unzip a [release](https://github.com/Aggressivepillow/ClosedRGB/releases) and run `install.bat`. The zip
+has everything it needs, including the PawnIO driver's installer, which runs only if PawnIO is missing.
+
 ## Run
 
 ```bash

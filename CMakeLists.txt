@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ClosedRGB VERSION 1.0.3 LANGUAGES C CXX)
+project(ClosedRGB VERSION 1.0.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,11 @@ enable_testing()
 # Build third-party libraries (hidapi, glfw, gtest) statically so the
 # executables run without extra DLLs next to them.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries")
+
+# Same for the Visual C++ runtime, which a fresh Windows PC does not have. The
+# policy default makes the fetched libraries follow this setting too.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 option(BUILD_GUI "Build the ImGui GUI" ON)
 option(BUILD_TESTS "Build automated tests" ON)
