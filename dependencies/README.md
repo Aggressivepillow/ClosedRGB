@@ -42,6 +42,17 @@ SHA-256 `91f9b4b1c39e3d399ce48477a89d8f6bd3e58a2241064a4daec3a1513dff56e5`. Pawn
 modules signed by its author. Copied next to `ClosedRGB_CLI.exe` at build time; PawnIOLib.dll
 comes from the PawnIO install (`Program Files\PawnIO`).
 
+## PawnIO installer (release zip only: tools/PawnIO_setup.exe)
+PawnIO 2.2.0's own installer, unmodified, from https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+("This installer can be redistributed unmodified."). SHA-256
+`1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032`. It is not in git:
+`tools/install_pawnio.ps1` pins the version and hash, and `release/package.ps1` downloads it.
+`install.bat` runs it only when PawnIO is missing. The PawnIO driver is GPL-2.0-or-later with
+exceptions; source: https://github.com/namazso/PawnIO/tree/2.2.0
+
+## Visual C++ runtime
+Built into the programs (static), so no Visual C++ Redistributable is needed.
+
 ## PawnIO/AMDFamily17.bin
 PawnIO's signed AMD Zen module from https://github.com/namazso/PawnIO.Modules (LGPL-2.1-or-later),
 taken from the embedded resources of the LibreHardwareMonitorLib 0.9.7-pre804 NuGet package

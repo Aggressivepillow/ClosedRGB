@@ -7,9 +7,13 @@
 # matters because the program runs with Administrator rights) and registers a
 # "ClosedRGB" scheduled task that starts it at your login with highest
 # privileges. Administrator rights are what PawnIO needs to reach the RAM.
+# PawnIO itself is installed first if the PC does not have it (install_pawnio.ps1).
 #   -Source <dir> -User <DOMAIN\name>   install / update and start it now
-#   -Remove                             stop it, remove the task and the files
+#   -Remove                             stop it, remove the task and the files (PawnIO stays:
+#                                       other programs may use it)
 #   -Pause / -Resume                    stop it / start it again (run_selftest.ps1)
+# Exit codes: 0 = done, 3010 = done, restart Windows for PawnIO,
+#             2 = ClosedRGB installed but PawnIO was not (no RAM lighting), 1 = failed
 
 param([string]$Source, [string]$User, [switch]$Remove, [switch]$Pause, [switch]$Resume)
 $ErrorActionPreference = "Stop"
@@ -55,6 +59,10 @@ try {
         Copy-Item $gui $installDir -Force
     }
 
+    # Before the start below, so the RAM works right away.
+    & (Join-Path $PSScriptRoot "install_pawnio.ps1")
+    $pawnio = $LASTEXITCODE
+
     $exe = Join-Path $installDir $exeName
     $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $installDir
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
@@ -65,6 +73,11 @@ try {
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
         -Settings $settings -Description "ClosedRGB: restore lighting (incl. RAM) at login" -Force | Out-Null
     Start-ScheduledTask -TaskName $taskName
+    if ($pawnio -eq 3010) { exit 3010 }
+    if ($pawnio -ne 0) {
+        Start-Sleep -Seconds 8  # keep the reason above readable
+        exit 2
+    }
     exit 0
 } catch {
     Write-Host "ERROR: $_" -ForegroundColor Red

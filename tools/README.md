@@ -62,8 +62,9 @@ Use this as the starting point for implementing the real HID protocol in the con
 ## install_startup.bat / remove_startup.bat (Windows)
 Builds ClosedRGB, asks for the theme (Enter) or one colour for everything and saves it. Then
 one UAC prompt runs `startup_task.ps1` as Administrator: it copies `ClosedRGB_Background.exe`,
-`ClosedRGB_GUI.exe` (opened from the tray icon) and the PawnIO modules to `%ProgramFiles%\ClosedRGB` (only Administrators can change it, since the
-program runs elevated) and registers a `ClosedRGB` scheduled task (at your login, highest
+`ClosedRGB_GUI.exe` (opened from the tray icon) and the PawnIO modules to
+`%ProgramFiles%\ClosedRGB` (only Administrators can change it, since the program runs elevated),
+installs PawnIO if the PC has none (`install_pawnio.ps1`: fixed version, checked by SHA-256) and registers a `ClosedRGB` scheduled task (at your login, highest
 privileges, no time limit), then starts it. Administrator rights are what PawnIO needs for the
 RAM. If you decline the prompt, it falls back to a Startup-folder shortcut to a copy in
 `%LOCALAPPDATA%\Programs\ClosedRGB` (no RAM). It waits ~10 s after login for USB devices, then
