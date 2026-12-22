@@ -1,6 +1,11 @@
-# ClosedRGB 1.0.2
+# ClosedRGB 1.0.3
 
-The three ClosedRGB programs now carry publisher, product and version details, which you can see under **Properties > Details**. Lighting, effects and the cooler screen work exactly as in 1.0.1.
+- **Tray icon** for the startup copy: click it to open the window, or right-click for **Reconnect devices** and **Exit**. It also reconnects by itself after sleep, and when a missing USB device turns up after login.
+- The window is now included in the installer, starts bigger (250%, up to 400% in Settings) and says when the startup copy is not running.
+- Fixes: motherboard colours are sent again after the window lets go, Breathing no longer flashes at its dimmest point, saving keeps the lighting of disconnected devices, and RAM sticks are tried again if their first read fails.
+- The audio option and sync groups do not work yet.
+
+This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.
 
 The programs are not code-signed. Microsoft Defender flagged the 1.0.1 `ClosedRGB_Background.exe` as `Trojan:Win32/Wacatac.B!ml`. We reviewed the source and the release build logs and found nothing malicious, so we believe it is a false positive, but Microsoft has not confirmed that. Defender or SmartScreen may still warn about this version.
 
@@ -24,4 +29,4 @@ Static, Color Fade, Pattern, Spin, Glitch (a starry twinkle with cyberpunk burst
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.2-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.0.3-windows-x64.zip.sha256` holds the zip's SHA-256.
