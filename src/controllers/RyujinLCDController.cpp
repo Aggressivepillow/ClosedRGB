@@ -51,7 +51,7 @@ void RyujinLCDController::UpdateScreen() {
     auto stats = statsProvider_->GetStats();
     lastFrame_ = ScreenLayoutManager::Render(currentLayout_, stats, customText_, selectedMetrics_, style_);
     LOG_DEBUG("Ryujin LCD frame updated (" << lastFrame_.size() << " bytes)");
-    // TODO: push lastFrame_ to the actual device once protocol is known
+    // Preview only. The cooler shows StatsScreen (TickStreamLocked) instead.
     // Note: FPS should be game FPS (foreground process), not desktop/second monitor FPS.
 }
 

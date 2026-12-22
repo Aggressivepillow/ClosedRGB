@@ -20,9 +20,12 @@ public:
     static void SetLastProfile(const std::string& name);
     static std::string GetLastProfile();
 
-    // Copy the defaults file to / from a user-chosen path.
-    static bool ExportAll(const std::string& path);
-    static bool ImportAll(const std::string& path);
+    // Copy every saved setting (default colours, profiles, presets, GUI and
+    // screen options) to / from the "backup" folder in the settings folder.
+    // False if nothing was copied or a file could not be written.
+    static std::string BackupDir();
+    static bool Backup();
+    static bool RestoreBackup();
 
     // Full path of a file in the settings folder (Platform::GetConfigDir()).
     static std::string PathFor(const std::string& fileName);

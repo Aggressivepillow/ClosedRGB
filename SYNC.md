@@ -1,29 +1,13 @@
-# Advanced Lighting Synchronization
+# Synchronized Lighting (not finished)
 
-## Features Added
+What exists in the code, and what it does today:
 
-### Sync Groups
-Devices can be placed in named groups that share the same effect, speed, and brightness.
+| Part | State |
+|---|---|
+| Sync groups, device positions, shared timeline (`Sync`) | Can be entered under Settings > Experimental, but the effects do not use them |
+| Audio reactive (`AudioReactive`) | Demo with a made-up signal; it does not listen to sound |
+| Colour from temperature (`StatMapping`) | Works in the window: blue at 30 °C to red at 90 °C, from the CPU or GPU temperature |
 
-### Spatial Layout
-Each device can be assigned a position (Front, Rear, Left, Right, Top, Bottom, Center) plus normalized X/Y coordinates. This allows directional effects (waves traveling left-to-right, etc.).
+Cross-PC synchronization is left out on purpose.
 
-### Shared Timeline
-A single shared clock advances all effects together so they stay in phase.
-
-### Audio-Reactive (Stub)
-- Bass / Mid / Treble bands (0-1)
-- Simple beat detection
-- Hue and brightness driven by the bands
-- Currently uses a simulated source; real WASAPI/loopback can be added later.
-
-### Hardware-Stat Color Mapping
-Map CPU temp, GPU temp, usage, FPS, or RAM usage to a cool-to-warm color gradient.
-
-## Not Included
-- Cross-PC synchronization (as requested)
-
-## Next Steps
-- Wire Sync Groups and Spatial positions into the GUI
-- Connect real audio capture
-- Use spatial positions in wave/raindrop effects
+Next steps: capture real audio (WASAPI loopback), and use groups and positions in the effects.

@@ -113,3 +113,49 @@ TEST(DeviceManagerTest, DefaultsMatchByNameNotPosition) {
     EXPECT_NE(mgr.GetEffect(mgr.FindDevice("ENE DRAM (0x72)")).color, Color(1, 1, 1));
     std::remove(path.c_str());
 }
+
+TEST(DeviceManagerTest, SavingKeepsEntriesOfMissingDevices) {
+    const std::string cfg = "test_keep_missing.cfg", profile = "test_keep_missing.profile";
+    ASSERT_TRUE(Config::Save(cfg, {{"Unplugged device", Color(1, 2, 3), "Static"},
+                                   {"ENE DRAM (0x70)", Color(9, 9, 9), "Static"}}));
+    Profile saved;
+    saved.name = "Old";
+    saved.devices.push_back({"Unplugged device", Color(1, 2, 3),
+                             EffectManager::Create(EffectType::Breathing, Color(4, 5, 6), 2.0f)});
+    ASSERT_TRUE(ProfileManager::Save(profile, saved));
+
+    DeviceManager mgr;
+    mgr.DetectDevices();
+    mgr.SetAllColor(7, 8, 9);
+    ASSERT_TRUE(mgr.SaveDefaults(cfg));
+    ASSERT_TRUE(mgr.SaveProfile(profile, "New"));
+
+    std::vector<DeviceProfile> colours;
+    ASSERT_TRUE(Config::Load(cfg, colours));
+    EXPECT_EQ(colours.size(), mgr.GetDevices().size() + 1);
+    int missing = 0;
+    for (const auto& p : colours) {
+        if (p.name == "Unplugged device") { ++missing; EXPECT_EQ(p.color, Color(1, 2, 3)); }
+        if (p.name == "ENE DRAM (0x70)") EXPECT_EQ(p.color, Color(7, 8, 9));
+    }
+    EXPECT_EQ(missing, 1);
+
+    Profile back;
+    ASSERT_TRUE(ProfileManager::Load(profile, back));
+    EXPECT_EQ(back.name, "New");
+    ASSERT_EQ(back.devices.size(), mgr.GetDevices().size() + 1);
+    EXPECT_EQ(back.devices.back().deviceName, "Unplugged device");
+    EXPECT_EQ(back.devices.back().effect.type, EffectType::Breathing);
+    std::remove(cfg.c_str());
+    std::remove(profile.c_str());
+}
+
+TEST(DeviceManagerTest, DetectingAgainKeepsEffects) {
+    DeviceManager mgr;
+    mgr.DetectDevices();
+    mgr.SetEffect(mgr.FindDevice("ENE DRAM (0x71)"), EffectManager::Create(EffectType::Wave, Color(1, 2, 3), 2.0f));
+    mgr.DetectDevices();
+    const Effect e = mgr.GetEffect(mgr.FindDevice("ENE DRAM (0x71)"));
+    EXPECT_EQ(e.type, EffectType::Wave);
+    EXPECT_EQ(e.color, Color(1, 2, 3));
+}

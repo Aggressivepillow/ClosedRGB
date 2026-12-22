@@ -207,3 +207,23 @@ TEST(EneDram, SimulatedWithoutBusOrForUnverifiedAddress) {
     EXPECT_FALSE(a.SupportsPattern());
     EXPECT_EQ(a.GetName(), "ENE DRAM (0x70)");
 }
+
+TEST(RamLighting, FailedFirstReadIsTriedAgain) {
+    LiveOutput on(true);
+    std::unique_ptr<SmbusWriteBus> owned;
+    FakeEneBus* bus = MakeOwnerBus(owned);
+    std::string info;
+    auto ram = RamLighting::Create(std::move(owned), info, false);
+    ASSERT_NE(ram, nullptr);
+    const FakeEneBus::Chip chip = bus->chips[0x70];
+    bus->chips.erase(0x70);  // not answering yet
+    ram->SetColors(0x70, {Color(1, 2, 3)});
+    ram->Tick();
+    EXPECT_FALSE(ram->GetStatus(0x70).live);
+    bus->chips[0x70] = chip;
+    std::this_thread::sleep_for(RamLighting::kRetry + std::chrono::milliseconds(100));
+    ram->Tick();
+    EXPECT_TRUE(ram->GetStatus(0x70).live);
+    EXPECT_TRUE(ram->GetStatus(0x70).lastError.empty());
+    EXPECT_EQ(LedColor(*bus, 0x70, 0), Color(1, 2, 3));
+}

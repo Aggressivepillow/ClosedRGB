@@ -107,6 +107,7 @@ private:
     // so animations only stream direct data; under mutex_.
     // Per group: 0 = headers, 1 = onboard strips.
     bool effectSent_[2] = {false, false};
+    bool resend_ = false;  // reopened: send the colours again; under mutex_
     Color lastEffectColor_[2];
     std::chrono::steady_clock::time_point lastEffectSend_[2]{};
     std::shared_ptr<OnboardSink> onboard_ = std::make_shared<OnboardSink>();

@@ -1,111 +1,53 @@
 # ClosedRGB Architecture
 
-Standalone, low-overhead RGB + display control for the owner's hardware.  
-No OpenRGB process required at runtime. GPL-2.0.
+Standalone, low-overhead lighting and cooler-screen control for the owner's hardware.
+No OpenRGB process is needed at runtime. GPL-2.0-or-later.
 
-## Goals
-- Control only the devices the owner has
-- Minimal overhead
-- Easy to extend with real protocol implementations
-- Custom Ryujin II LCD screen (no Armoury Crate)
-- Works with CLI and GUI
+## Programs
+| Program | What it does |
+|---|---|
+| `ClosedRGB_Background` | The startup copy (Windows): applies the saved startup lighting, keeps effects and the cooler screen running, and shows the tray icon. Normally started at login as Administrator by the `ClosedRGB` scheduled task. |
+| `ClosedRGB_GUI` | Window for choosing lighting, the screen mode and profiles. Runs without Administrator rights. |
+| `ClosedRGB_CLI` | Prompt, one-shot options (`--save`, `--lcd-mode`, ...) and hardware tests. `--background` runs the startup copy's loop in a console. |
 
-## Current Device Targets
-See [HARDWARE.md](HARDWARE.md).
+All three link `ClosedRGB_Core` (everything in `src/` except `main.cpp`, `gui/` and `Theme.cpp`).
 
-1. Gigabyte motherboard (RGB Fusion 2 + ARGB headers / Alphacool blocks)
-2. G.Skill Trident Z Royal DDR5 (ENE SMBus)
-3. Corsair Commander Core XT (USB HID)
-4. ASUS Ryujin II LCD (custom stats screen)
-5. Lian Li fans (deferred)
+## Who drives what
+- **Dry run by default.** Nothing is sent to hardware until `HardwareOutput` is on (`--live`,
+  `--background`, or "Show changes on my PC live" in the GUI).
+- **GUI and startup copy** share the USB lights through `Handover`: while the GUI's live switch is on,
+  the startup copy pauses its USB lighting, then restores the startup lighting afterwards. RAM and the
+  cooler screen always stay with the startup copy.
+- **Reconnect** (tray menu or the GUI's button): the startup copy closes every device, looks for them
+  again and applies the startup lighting. It also does this 5 s after the PC wakes up, and when a USB
+  device that was missing appears in the first 5 minutes.
+- **Settings changes** reach the startup copy through files in the settings folder: `Startup.profile`,
+  `ryujin-lcd.txt` and `reconnect.request`.
 
-## Project Layout
-```
-include/
-  RGBDevice.h              Base device interface
-  DeviceManager.h          Owns devices + defaults
-  Color.h                  RGB + hex helpers
-  Logger.h                 Simple logging macros
-  Platform.h               Elevation / platform helpers
-  Config.h                 Simple profile save/load
-  Effect.h                 Effect types and built-ins
-  EffectEngine.h           Time-based effect updates
-  SystemStats.h            Stats provider interface
-  StatsSource.h            Real stats source stub
-  ScreenRenderer.h         Ryujin frame generator
-  Profile.h                Named profiles
-  controllers/
-src/
-  main.cpp                 CLI
-  DeviceManager.cpp
-  Config.cpp
-  Effect.cpp
-  EffectEngine.cpp
-  SystemStats.cpp
-  StatsSource.cpp
-  ScreenRenderer.cpp
-  Profile.cpp
-  controllers/
-  gui/main_gui.cpp         ImGui GUI (dark grey + lilac)
-tests/
-CMakeLists.txt
-HARDWARE.md
-PROTOCOLS.md
-RYUJIN_LCD.md
-ARCHITECTURE.md
-```
+## Main parts
+| Part | Role |
+|---|---|
+| `RGBDevice` | Base class: `Detect()`, `IsSimulated()`, `SetColor()`, `SetPattern()` for per-LED devices. The name is how saved settings find a device. |
+| `DeviceManager` | Detects devices, runs one `EffectEngine` per device, saves and loads colours and profiles. Saving keeps the entries of devices that are not connected. |
+| `EffectEngine` / `EffectManager` | The software effects. See [EFFECTS.md](EFFECTS.md). |
+| `GigabyteIT5711`, `Fusion2Protocol` | Motherboard lights over USB HID. |
+| `CorsairCommanderCoreXT`, `CommanderCoreXT*` | Pump lights, fan ports held at 100%, readouts. |
+| `RamLighting`, `EneController`, `PawnIOSmbus` | RAM lights over SMBus through PawnIO. Writes only to verified chips at 0x70-0x73. |
+| `RyujinLCDController`, `RyujinStream`, `UsbBulk` | Cooler screen: text mode over HID, or live pictures over WinUSB. |
+| `HostSensors` | CPU and GPU temperature, load and clock. |
+| `TrayIcon` | Tray icon of the startup copy. Opens the GUI through Explorer so it does not inherit Administrator rights. |
+| `Config`, `ProfileManager`, `PresetManager` | Text files in the settings folder. |
 
-## Key Abstractions
+Each device does its I/O on its own thread, so setting a colour never waits for USB or SMBus.
 
-### RGBDevice
-All hardware implements this. Currently:
-- `GetName()` / `GetType()` (the name is how saved settings find the device)
-- `Detect()`: probe for the hardware; return false to skip registration
-- `IsSimulated()`: true when the device could not be probed and is a placeholder
-- `SetColor(r, g, b)`, `SetMode(mode)`, optional `SetEffect(effect)`
+## Not finished
+- `AudioReactive` uses a made-up signal, and `Sync` groups are stored but not used by the effects.
+- `Hotkeys`, `FanControl` and `RealStatsSource` are unused placeholders.
+- The older screen layouts (`ScreenLayout`, `ScreenRenderer`) are a preview only.
 
-Future: zones, LED counts, brightness, etc.
-
-### DeviceManager
-- Calls each controller's `Detect()` and registers the ones present
-- Applies colors and runs one EffectEngine per device
-- Saves / loads default colors (`defaults.cfg` in the settings folder) and profiles, matched by device name
-
-### EffectEngine
-Advances effects over time (Static, Breathing, ColorCycle, Off) and returns the current color.
-
-### SystemStats + ScreenRenderer
-- Stats provider (stub or RealStatsSource)
-- Renders a 320x240 stats frame for the Ryujin II
-- GUI can preview the frame
-
-### Config / Profile
-Simple text-based storage for defaults and named profiles.
-
-## Hardware Access
-- **USB** (Commander Core XT, Ryujin): hidapi
-- **SMBus** (Gigabyte, G.Skill): PawnIO + Administrator on Windows
-- Always close vendor software before testing
-
-## Adding a Real Controller
-1. Create a class inheriting `RGBDevice` in `src/controllers/`
-2. Implement the protocol (adapted from OpenRGB where possible)
-3. Implement `Detect()` so it returns false when the hardware is absent
-   (USB: use `ProbeHid()` from `controllers/HidProbe.h`)
-4. Register it in `DeviceManager::DetectDevices()`
-5. Add tests
-
-## Current Status
-- CLI + GUI skeleton working
-- Devices registered through `Detect()`; USB presence checked with hidapi
-- Default color save/load + named profiles
-- Effect engine with basic timing
-- Ryujin screen renderer + GUI preview (stub stats)
-- Tests for color, config, effects, effect engine, and device detection
-- Real protocol implementations still pending device IDs / testing
-
-## Next Logical Steps
-- Real system stats source (LibreHardwareMonitor or similar)
-- USB frame upload for Ryujin II once protocol is known
-- Extract specific OpenRGB controllers for Gigabyte / ENE / Commander Core XT
-- GUI controls for effects and profiles
+## Adding a controller
+1. Create a class inheriting `RGBDevice` in `src/controllers/`, adapted from OpenRGB where possible.
+2. Make `Detect()` return false when the hardware is absent (USB: `ProbeHid()`).
+3. Send nothing unless `HardwareOutput` allows it.
+4. Register it in `DeviceManager::DetectDevices()`.
+5. Add tests with a fake transport.

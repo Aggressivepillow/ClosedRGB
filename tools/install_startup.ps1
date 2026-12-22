@@ -89,9 +89,9 @@ if (Test-Path $repoPath) {
 Write-Host "Using commit:" -ForegroundColor Yellow
 git log -1 --oneline
 
-cmake -B build -DBUILD_GUI=OFF -DBUILD_TESTS=ON
+cmake -B build -DBUILD_GUI=ON -DBUILD_TESTS=ON
 if ($LASTEXITCODE -ne 0) { Write-Host "CMake configure failed." -ForegroundColor Red; exit 1 }
-cmake --build build --config Release --target ClosedRGB_CLI ClosedRGB_Background
+cmake --build build --config Release --target ClosedRGB_CLI ClosedRGB_Background ClosedRGB_GUI
 if ($LASTEXITCODE -ne 0) { Write-Host "Build failed." -ForegroundColor Red; exit 1 }
 
 $cli = Join-Path $repoPath "build\Release\ClosedRGB_CLI.exe"
@@ -139,6 +139,7 @@ if (Invoke-TaskScript @("-Source", "`"$buildDir`"", "-User", "`"$user`"")) {
     # Install a copy (so rebuilding never hits a running exe) and the shortcut.
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     Copy-Item $bg (Join-Path $installDir $exeName) -Force
+    Copy-Item (Join-Path $buildDir "ClosedRGB_GUI.exe") $installDir -Force  # opened from the tray icon
     $shell = New-Object -ComObject WScript.Shell
     $lnk = $shell.CreateShortcut($shortcut)
     $lnk.TargetPath = Join-Path $installDir $exeName

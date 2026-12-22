@@ -151,6 +151,9 @@ void GigabyteIT5711::CloseLocked() {
     transport_.reset();
     status_.live = false;
     effectSent_[0] = effectSent_[1] = false;
+    // Another program may change the lights meanwhile: send the wanted colours
+    // again after reopening, even if they are the same as before.
+    resend_ = true;
 }
 
 namespace {
@@ -237,7 +240,7 @@ void GigabyteIT5711::Tick() {
     // Nothing new, unless a throttled effect colour is still to send.
     const bool effectDue = transport_ && ((!c.empty() && EffectDueLocked(0, c.front())) ||
                                           (!o.empty() && EffectDueLocked(1, o.front())));
-    if (!headersDirty && !onboardDirty && !effectDue) return;
+    if (!headersDirty && !onboardDirty && !effectDue && !resend_) return;
     if (!OpenLocked()) {
         PublishLocked();
         return;
@@ -245,6 +248,7 @@ void GigabyteIT5711::Tick() {
 
     lastSend_ = Clock::now();
     if (SendLocked(c, o)) {
+        resend_ = false;
         {
             std::lock_guard<std::mutex> state(stateMutex_);
             if (pending_ == c) pendingDirty_ = false;  // a newer colour stays pending

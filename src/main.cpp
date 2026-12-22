@@ -26,15 +26,13 @@
 #include "SelfTest.h"
 #include "HardwareOutput.h"
 #include "Handover.h"
+#include "Tray.h"
 #include "controllers/CorsairCommanderCoreXT.h"
 #include "controllers/GigabyteIT5711.h"
 #include "controllers/RyujinLCDController.h"
 #include "controllers/RyujinStream.h"
 #include "sensors/HostSensors.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace {
 
@@ -50,7 +48,7 @@ void PrintHelp() {
     std::cout << "  effects                           - List effect names\n";
     std::cout << "  profile save <name>               - Save current state as profile\n";
     std::cout << "  profile load <name>               - Load and apply a profile\n";
-    std::cout << "  screen                            - Update Ryujin LCD with current stats\n";
+    std::cout << "  screen                            - Render the preview screen (not sent)\n";
     std::cout << "  save                              - Save current colors as defaults\n";
     std::cout << "  load                              - Load and apply saved defaults\n";
     std::cout << "  detect                            - Rescan devices\n";
@@ -552,48 +550,47 @@ int RunLcdPreview(const std::string& path) {
     return 0;
 }
 
-// Only one background instance at a time (Windows: named mutex). Returns
-// false if another one is already running.
-bool ClaimSingleInstance() {
-#ifdef _WIN32
-    HANDLE h = CreateMutexW(nullptr, FALSE, L"Local\\ClosedRGB_Background");
-    if (h && GetLastError() == ERROR_ALREADY_EXISTS) {
-        CloseHandle(h);
-        return false;
-    }
-    // The handle is kept open until the process exits.
-    return h != nullptr;
-#else
-    return true;
-#endif
-}
-
 // Background mode: restore the saved colours with hardware output on and keep
 // them (and any saved effect) running until stopped. Started at login by
 // tools/install_startup.ps1. If it is killed, nothing unsafe is left behind:
 // the Commander's fan/pump ports are saved as fixed 100% on the device, and
 // it returns to its own lighting when keep-alives stop.
 int RunBackground() {
-    if (!ClaimSingleInstance()) {
+    if (!Handover::ClaimBackground()) {
         LOG_INFO("Another ClosedRGB background instance is already running.");
         return 0;
     }
     std::signal(SIGINT, OnStopSignal);
     std::signal(SIGTERM, OnStopSignal);
-    HardwareOutput::SetEnabled(true);
 
+    TrayIcon tray;
+    bool haveTray = false;
 #ifdef CLOSEDRGB_BACKGROUND_EXE
+    haveTray = tray.Start();
     // Started at login: give USB devices a moment to finish appearing.
-    for (int i = 0; i < 100 && !g_stop; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    for (int i = 0; i < 100 && !g_stop && !tray.ExitRequested(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 #endif
 
+    using Clock = std::chrono::steady_clock;
     DeviceManager manager;
-    manager.DetectDevices();
-    if (!LoadStartupLighting(manager)) {
-        LOG_WARN("No saved colours (run tools/install_startup.bat to choose one). Nothing to restore.");
-        return 1;
+    bool haveLighting = false;
+    // Open every device (again) and apply the startup lighting. Hardware
+    // output is only on while there is saved lighting to show.
+    auto connect = [&] {
+        manager.DetectDevices();
+        haveLighting = LoadStartupLighting(manager);
+        HardwareOutput::SetEnabled(haveLighting);
+    };
+    connect();
+    if (haveLighting) {
+        LOG_INFO("Background mode: saved lighting restored. Running until stopped.");
+    } else {
+        LOG_WARN("No saved startup lighting. Nothing to restore.");
+        if (!haveTray) return 1;
+        tray.Notify("ClosedRGB", "No startup lighting saved yet. Open ClosedRGB and choose \"Save as startup lighting\".");
     }
-    LOG_INFO("Background mode: saved lighting restored. Running until stopped.");
+
     // Follow the GUI: pause the USB lighting while it sends lighting itself,
     // and pick up the startup lighting again when it is saved or the GUI lets go.
     auto profileTime = [] {
@@ -602,9 +599,15 @@ int RunBackground() {
         return ec ? std::filesystem::file_time_type{} : t;
     };
     auto lastProfileTime = profileTime();
-    auto lastCheck = std::chrono::steady_clock::now();
-    while (!g_stop) {
-        const auto now = std::chrono::steady_clock::now();
+    std::string lastRequest = Handover::ReconnectToken();
+    auto lastCheck = Clock::now();
+    // USB devices can turn up late after login or wake: look for missing ones
+    // every 15 s for the first 5 minutes.
+    auto lookUntil = Clock::now() + std::chrono::minutes(5);
+    auto nextLook = Clock::now() + std::chrono::seconds(15);
+    Clock::time_point reconnectAt{};  // set = reconnect then (after waking)
+    while (!g_stop && !tray.ExitRequested()) {
+        const auto now = Clock::now();
         if (now - lastCheck >= std::chrono::milliseconds(500)) {
             lastCheck = now;
             const bool gui = Handover::GuiHasLighting();
@@ -616,13 +619,45 @@ int RunBackground() {
                 LoadStartupLighting(manager);
                 LOG_INFO("The GUI let go of the lighting: startup lighting restored.");
             }
+
+            const std::string request = Handover::ReconnectToken();
+            const bool asked = tray.TakeReconnect() || (!request.empty() && request != lastRequest);
+            if (!request.empty()) lastRequest = request;
+            if (tray.TakeResumed()) reconnectAt = now + std::chrono::seconds(5);
+            const bool woke = reconnectAt != Clock::time_point{} && now >= reconnectAt;
+            bool appeared = false;
+            if (now < lookUntil && now >= nextLook) {
+                nextLook = now + std::chrono::seconds(15);
+                appeared = manager.MissingDeviceAppeared();
+            }
+            if (asked || woke || appeared) {
+                LOG_INFO("Reconnecting every device (" << (asked ? "requested" : woke ? "the PC woke up"
+                                                                                      : "a missing device appeared") << ").");
+                connect();
+                lastProfileTime = profileTime();
+                reconnectAt = {};
+                if (woke) lookUntil = Clock::now() + std::chrono::minutes(5);
+                std::string missing;
+                for (const auto& m : manager.NotConnected()) missing += (missing.empty() ? "" : ", ") + m;
+                LOG_INFO("Reconnected." << (missing.empty() ? "" : " Not available: " + missing + "."));
+                if (asked) {
+                    tray.Notify("ClosedRGB", !haveLighting ? "Devices reopened, but no startup lighting is saved yet."
+                                             : missing.empty() ? "Every device was reopened with your startup lighting."
+                                                               : "Startup lighting applied. Not available: " + missing + ".");
+                }
+            }
+
             const auto t = profileTime();
             if (t != lastProfileTime) {
                 lastProfileTime = t;
-                if (LoadStartupLighting(manager)) LOG_INFO("Startup lighting changed: applied.");
+                if (LoadStartupLighting(manager)) {
+                    haveLighting = true;
+                    HardwareOutput::SetEnabled(true);
+                    LOG_INFO("Startup lighting changed: applied.");
+                }
             }
         }
-        manager.UpdateEffects();
+        if (haveLighting) manager.UpdateEffects();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     LOG_INFO("Background mode stopping.");
@@ -876,7 +911,7 @@ int main(int argc, char** argv) {
                     if (auto* lcd = dynamic_cast<RyujinLCDController*>(d.get())) {
                         lcd->UpdateScreen();
                         LOG_INFO("Ryujin screen frame rendered (" << lcd->GetLastFrame().size()
-                                 << " bytes; not sent, LCD protocol not implemented)");
+                                 << " bytes; preview only, use --lcd-mode stream for the live screen)");
                     }
                 }
             }
