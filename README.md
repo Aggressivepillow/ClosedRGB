@@ -65,6 +65,17 @@ On Windows hidapi is downloaded and built automatically. On Linux install it wit
 Unzip a [release](https://github.com/Aggressivepillow/ClosedRGB/releases) and run `install.bat`. The zip
 has everything it needs, including the PawnIO driver's installer, which runs only if PawnIO is missing.
 
+## Code signing policy
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+**Not active yet:** the project has not been accepted, so current releases are unsigned.
+
+- Committers and reviewers: [Aggressivepillow](https://github.com/Aggressivepillow)
+- Approvers: [Aggressivepillow](https://github.com/Aggressivepillow)
+
+This program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it.
+
 ## Run
 
 ```bash

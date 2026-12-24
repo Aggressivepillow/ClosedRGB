@@ -5,7 +5,10 @@
 
 This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.
 
-The programs are not code-signed. Microsoft Defender flagged the 1.0.1 `ClosedRGB_Background.exe` as `Trojan:Win32/Wacatac.B!ml`. We reviewed the source and the release build logs and found nothing malicious, so we believe it is a false positive, but Microsoft has not confirmed that. Defender or SmartScreen may still warn about this version.
+The programs are not code-signed. Microsoft Defender flagged the 1.0.1 `ClosedRGB_Background.exe` as `Trojan:Win32/Wacatac.B!ml`, and the 1.0.6 one as `Trojan:Win32/Wacatac.C!ml`. We reviewed the source and the release build logs and found nothing malicious, so we believe it is a false positive, but Microsoft has not confirmed that. Defender or SmartScreen may still warn about this version.
+
+## Code signing policy
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). **Not active yet:** the project has not been accepted, so current releases are unsigned. See the [full policy](https://github.com/Aggressivepillow/ClosedRGB#code-signing-policy).
 
 ClosedRGB is a small, standalone RGB and cooler-screen controller for one specific Windows PC. It replaces iCUE, RGB Fusion and Aura for that machine. Licensed under GPL-2.0, with protocols ported from OpenRGB and liquidctl.
 
