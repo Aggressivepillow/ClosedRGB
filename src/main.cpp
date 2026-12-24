@@ -581,6 +581,7 @@ int RunBackground() {
         manager.DetectDevices();
         haveLighting = LoadStartupLighting(manager);
         HardwareOutput::SetEnabled(haveLighting);
+        tray.SetStatus(haveLighting, manager.NotConnected());
     };
     connect();
     if (haveLighting) {
@@ -653,6 +654,7 @@ int RunBackground() {
                 if (LoadStartupLighting(manager)) {
                     haveLighting = true;
                     HardwareOutput::SetEnabled(true);
+                    tray.SetStatus(haveLighting, manager.NotConnected());
                     LOG_INFO("Startup lighting changed: applied.");
                 }
             }

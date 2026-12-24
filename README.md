@@ -86,8 +86,10 @@ is `%APPDATA%\ClosedRGB\background.log`. Don't run the CLI with `--live` at the 
 would fight over the devices); the GUI takes turns with it, and `run_selftest.bat` pauses it for you.
 
 ### Tray icon
-The startup copy shows a lilac ring in the taskbar's notification area (Windows may put it behind the
-`^` arrow at first). Click it to open the ClosedRGB window. Right-click for the menu:
+The startup copy shows a lilac ring with a centre dot in the taskbar's notification area (Windows
+may put it behind the `^` arrow at first). Hover to see whether every device was found; an amber dot on
+the icon means one is missing or no startup lighting is saved. Click it to open the ClosedRGB window.
+Right-click for the menu, which shows the same status at the top:
 - **Open ClosedRGB** opens the window, or brings it to the front.
 - **Reconnect devices** closes every device, finds them again and applies your startup lighting. Use it
   when lights or the cooler screen are stuck or show the wrong thing. The window has the same button.
