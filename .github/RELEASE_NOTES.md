@@ -1,8 +1,8 @@
-# ClosedRGB 1.0.4
+# ClosedRGB 1.0.5
 
-- **One download for a fresh PC**: the zip now includes the PawnIO driver's installer, and `install.bat` runs it if the PC has no PawnIO. An installed PawnIO is left as it is.
-- The programs no longer need Microsoft's Visual C++ runtime.
-- `install.bat` now says so when you decline the Administrator prompt, when Windows needs a restart, or when PawnIO could not be installed.
+- **Sharper tray icon**: the icon and its menu now draw at your screen's scaling instead of being stretched.
+- **New look**: a shaded lilac ring with a centre dot.
+- **Device status**: hover over the icon or right-click it to see whether every device was found. An amber dot means one is missing or no startup lighting is saved.
 - The audio option and sync groups do not work yet.
 
 This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.
@@ -30,4 +30,4 @@ Nothing else needs to be installed. The window needs your graphics card's normal
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.4-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.0.5-windows-x64.zip.sha256` holds the zip's SHA-256.
