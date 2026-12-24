@@ -17,6 +17,12 @@ if not exist "%~dp0ClosedRGB_Background.exe" (
     exit /b 1
 )
 set "CRGB_USER=%USERDOMAIN%\%USERNAME%"
+echo This will change your PC:
+echo   - copy ClosedRGB to "%ProgramFiles%\ClosedRGB"
+echo   - add a "ClosedRGB" scheduled task that runs it as Administrator at every login
+echo   - install the PawnIO driver, if it is not installed yet
+echo uninstall.bat undoes the first two. Close this window now to change nothing.
+pause
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','\"%~dp0tools\startup_task.ps1\"','-Source','\"%~dp0.\"','-User','\"%CRGB_USER%\"'; if (-not $p) { exit 1 }; exit $p.ExitCode"
 set "RESULT=%ERRORLEVEL%"
 set "OK="
