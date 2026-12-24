@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// The tray icon's picture and wording, kept apart from Windows so they can be
+// The tray and program icon's picture and the tray's wording, kept apart from Windows so they can be
 // tested anywhere.
 
 // size x size pixels, top row first, 0xAARRGGBB with straight alpha: a ring
@@ -48,6 +48,45 @@ inline std::vector<uint32_t> DrawTrayIcon(int size, bool attention) {
         }
     }
     return px;
+}
+
+// The contents of a Windows .ico file holding the icon at each size (1..256),
+// built into the exes so Explorer, shortcuts and the taskbar show it.
+inline std::vector<uint8_t> IconFile(const std::vector<int>& sizes) {
+    std::vector<uint8_t> file;
+    auto le = [](std::vector<uint8_t>& out, uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i)));
+    };
+    le(file, 0, 2);
+    le(file, 1, 2);  // type: icon
+    le(file, static_cast<uint32_t>(sizes.size()), 2);
+    std::vector<uint8_t> images;
+    const size_t firstImage = 6 + 16 * sizes.size();
+    for (const int size : sizes) {
+        const size_t start = images.size();
+        // BITMAPINFOHEADER; the height counts the colour rows and the mask rows.
+        le(images, 40, 4);
+        le(images, size, 4);
+        le(images, size * 2, 4);
+        le(images, 1, 2);
+        le(images, 32, 2);
+        for (int i = 0; i < 6; ++i) le(images, 0, 4);
+        const auto px = DrawTrayIcon(size, false);
+        for (int y = size - 1; y >= 0; --y)  // bottom row first
+            for (int x = 0; x < size; ++x) le(images, px[static_cast<size_t>(y) * size + x], 4);
+        // 1-bit mask, rows padded to 4 bytes. All clear: the alpha channel rules.
+        images.resize(images.size() + static_cast<size_t>((size + 31) / 32 * 4) * size, 0);
+
+        le(file, size & 0xFF, 1);  // 0 means 256
+        le(file, size & 0xFF, 1);
+        le(file, 0, 2);
+        le(file, 1, 2);
+        le(file, 32, 2);
+        le(file, static_cast<uint32_t>(images.size() - start), 4);
+        le(file, static_cast<uint32_t>(firstImage + start), 4);
+    }
+    file.insert(file.end(), images.begin(), images.end());
+    return file;
 }
 
 // One line for the tooltip and the top of the menu. `missing` names the

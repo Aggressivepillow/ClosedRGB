@@ -87,7 +87,7 @@ would fight over the devices); the GUI takes turns with it, and `run_selftest.ba
 
 ### Tray icon
 The startup copy shows a lilac ring with a centre dot in the taskbar's notification area (Windows
-may put it behind the `^` arrow at first). Hover to see whether every device was found; an amber dot on
+may put it behind the `^` arrow at first). The programs themselves carry the same icon. Hover to see whether every device was found; an amber dot on
 the icon means one is missing or no startup lighting is saved. Click it to open the ClosedRGB window.
 Right-click for the menu, which shows the same status at the top:
 - **Open ClosedRGB** opens the window, or brings it to the front.
