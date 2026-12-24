@@ -1,6 +1,7 @@
-# ClosedRGB 1.0.6
+# ClosedRGB 1.0.7
 
-- **Program icon**: the three programs now have the lilac ring from the tray icon instead of the Windows default, in Explorer, on shortcuts and on the window's taskbar button.
+- **`install.bat`** now lists what it will change and waits for a key press before doing it. Run from a source code folder, it says why it cannot install instead of failing.
+- The lighting programs are unchanged from 1.0.6 apart from the version number.
 - The audio option and sync groups do not work yet.
 
 This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.
@@ -31,4 +32,4 @@ Nothing else needs to be installed. The window needs your graphics card's normal
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.6-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.0.7-windows-x64.zip.sha256` holds the zip's SHA-256.
