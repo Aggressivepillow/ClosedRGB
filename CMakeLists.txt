@@ -100,14 +100,29 @@ else()
     target_compile_options(ClosedRGB_Core PRIVATE -Wall -Wextra)
 endif()
 
-# Windows: publisher, product and version details shown in the exe's Properties.
+# Windows: the program icon, drawn by the same code as the tray icon.
+if(WIN32)
+    add_executable(make_icon tools/make_icon.cpp)
+    target_include_directories(make_icon PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    set(CLOSEDRGB_ICON ${CMAKE_CURRENT_BINARY_DIR}/closedrgb.ico)
+    add_custom_command(OUTPUT ${CLOSEDRGB_ICON}
+        COMMAND make_icon ${CLOSEDRGB_ICON}
+        DEPENDS make_icon
+        VERBATIM)
+    add_custom_target(ClosedRGB_Icon DEPENDS ${CLOSEDRGB_ICON})
+endif()
+
+# Windows: the program icon, and the publisher, product and version details
+# shown in the exe's Properties.
 function(closedrgb_add_version_info target description)
     if(WIN32)
         set(RC_TARGET ${target})
         set(RC_DESCRIPTION "${description}")
         set(rc ${CMAKE_CURRENT_BINARY_DIR}/${target}_version.rc)
         configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version.rc.in ${rc} @ONLY)
+        set_source_files_properties(${rc} PROPERTIES OBJECT_DEPENDS ${CLOSEDRGB_ICON})
         target_sources(${target} PRIVATE ${rc})
+        add_dependencies(${target} ClosedRGB_Icon)
     endif()
 endfunction()
 
