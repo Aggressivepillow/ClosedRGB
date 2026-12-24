@@ -2,7 +2,9 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <vector>
 
 // The ClosedRGB icon in the Windows notification area, shown by the background
 // (startup) copy. Left click or "Open ClosedRGB" brings up the GUI;
@@ -23,6 +25,10 @@ public:
     bool TakeResumed() { return resumed_.exchange(false); }
     bool ExitRequested() const { return exit_.load(); }
 
+    // What the tooltip, the menu and the icon's badge report. "Starting" until
+    // the first call.
+    void SetStatus(bool haveLighting, const std::vector<std::string>& missing);
+
     // Small notification from the icon.
     void Notify(const std::string& title, const std::string& text);
 
@@ -35,4 +41,7 @@ private:
     std::atomic<bool> reconnect_{false};
     std::atomic<bool> resumed_{false};
     std::atomic<bool> exit_{false};
+    std::mutex statusMutex_;
+    std::string status_ = "Starting...";
+    bool attention_ = false;
 };

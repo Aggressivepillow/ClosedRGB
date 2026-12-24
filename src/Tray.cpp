@@ -1,6 +1,7 @@
 #include "Tray.h"
 
 #include "Logger.h"
+#include "TrayArt.h"
 
 #ifdef _WIN32
 
@@ -12,7 +13,7 @@
 #include <exdisp.h>
 #include <shldisp.h>
 
-#include <cmath>
+#include <algorithm>
 #include <cwchar>
 #include <future>
 #include <thread>
@@ -20,6 +21,7 @@
 namespace {
 constexpr const wchar_t* kClassName = L"ClosedRGB_Tray";
 constexpr UINT kCallback = WM_APP + 1;
+constexpr UINT kRefresh = WM_APP + 2;
 constexpr UINT kIconId = 1;
 constexpr UINT_PTR kRetryTimer = 1;
 enum MenuItem : UINT { kOpen = 1, kReconnect, kExit };
@@ -31,8 +33,14 @@ std::wstring Widen(const std::string& s) {
     return w;
 }
 
-// A lilac ring on transparent, drawn here so no icon file is needed.
-HICON MakeIcon(int size) {
+// The notification area's icon size at the taskbar's scaling.
+int IconSize() {
+    const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    const UINT dpi = taskbar ? GetDpiForWindow(taskbar) : GetDpiForSystem();
+    return GetSystemMetricsForDpi(SM_CXSMICON, dpi ? dpi : USER_DEFAULT_SCREEN_DPI);
+}
+
+HICON MakeIcon(int size, bool attention) {
     BITMAPV5HEADER bi{};
     bi.bV5Size = sizeof(bi);
     bi.bV5Width = size;
@@ -51,15 +59,8 @@ HICON MakeIcon(int size) {
     HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
     HICON icon = nullptr;
     if (colour && mask && bits) {
-        auto* px = static_cast<DWORD*>(bits);
-        const float c = (size - 1) / 2.0f, radius = size * 0.34f, half = size * 0.13f;
-        for (int y = 0; y < size; ++y) {
-            for (int x = 0; x < size; ++x) {
-                const float d = std::fabs(std::hypot(x - c, y - c) - radius) - half;
-                const float a = d <= 0.0f ? 1.0f : d >= 1.0f ? 0.0f : 1.0f - d;
-                px[y * size + x] = (static_cast<DWORD>(a * 255.0f) << 24) | 0x00B79CED;
-            }
-        }
+        const auto px = DrawTrayIcon(size, attention);
+        std::copy(px.begin(), px.end(), static_cast<uint32_t*>(bits));
         ICONINFO ii{};
         ii.fIcon = TRUE;
         ii.hbmColor = colour;
@@ -155,6 +156,8 @@ struct TrayIcon::Impl {
     std::thread thread;
     HWND hwnd = nullptr;
     HICON icon = nullptr;
+    int iconSize = 0;
+    bool iconAttention = false;
     UINT taskbarCreated = 0;
 
     NOTIFYICONDATAW Data() const {
@@ -165,12 +168,42 @@ struct TrayIcon::Impl {
         return d;
     }
 
-    void Add() {
+    std::pair<std::wstring, bool> Status() {
+        std::lock_guard<std::mutex> lock(owner.statusMutex_);
+        return {Widen(owner.status_), owner.attention_};
+    }
+
+    // Draw the icon again if the screen scaling or the badge changed.
+    void RefreshIcon(bool attention) {
+        const int size = IconSize();
+        if (icon && size == iconSize && attention == iconAttention) return;
+        HICON fresh = MakeIcon(size, attention);
+        if (!fresh) return;
+        if (icon) DestroyIcon(icon);  // the taskbar keeps its own copy
+        icon = fresh;
+        iconSize = size;
+        iconAttention = attention;
+    }
+
+    NOTIFYICONDATAW Shown() {
+        const auto [status, attention] = Status();
+        RefreshIcon(attention);
         NOTIFYICONDATAW d = Data();
-        d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
-        d.uCallbackMessage = kCallback;
+        d.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP;
         d.hIcon = icon;
-        wcscpy_s(d.szTip, L"ClosedRGB");
+        wcsncpy_s(d.szTip, (L"ClosedRGB\n" + status).c_str(), _TRUNCATE);
+        return d;
+    }
+
+    void Update() {
+        NOTIFYICONDATAW d = Shown();
+        Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
+
+    void Add() {
+        NOTIFYICONDATAW d = Shown();
+        d.uFlags |= NIF_MESSAGE;
+        d.uCallbackMessage = kCallback;
         if (Shell_NotifyIconW(NIM_ADD, &d)) {
             d.uVersion = NOTIFYICON_VERSION_4;
             Shell_NotifyIconW(NIM_SETVERSION, &d);
@@ -199,6 +232,8 @@ struct TrayIcon::Impl {
     void Menu(int x, int y) {
         HMENU menu = CreatePopupMenu();
         if (!menu) return;
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, Status().first.c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kOpen, L"Open ClosedRGB");
         AppendMenuW(menu, MF_STRING, kReconnect, L"Reconnect devices");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -231,6 +266,11 @@ struct TrayIcon::Impl {
                 self->Add();  // Explorer restarted, or was not ready
                 return 0;
             }
+            if (msg == kRefresh || msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE) {
+                // New status, or the screen scaling may have changed.
+                if (msg == kRefresh || IconSize() != self->iconSize) self->Update();
+                return 0;
+            }
             if (msg == WM_POWERBROADCAST && w == PBT_APMRESUMEAUTOMATIC) self->owner.resumed_ = true;
             if (msg == WM_DESTROY) {
                 NOTIFYICONDATAW d = self->Data();
@@ -243,6 +283,8 @@ struct TrayIcon::Impl {
     }
 
     void Run(std::promise<bool> started) {
+        // Without this Windows stretches a 100% icon and menu on scaled screens.
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         WNDCLASSW wc{};
         wc.lpfnWndProc = Proc;
@@ -258,7 +300,6 @@ struct TrayIcon::Impl {
             // Explorer has fewer rights than an elevated copy: let these two through.
             ChangeWindowMessageFilterEx(hwnd, taskbarCreated, MSGFLT_ALLOW, nullptr);
             ChangeWindowMessageFilterEx(hwnd, kCallback, MSGFLT_ALLOW, nullptr);
-            icon = MakeIcon(GetSystemMetrics(SM_CXSMICON));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             Add();
         }
@@ -292,10 +333,19 @@ bool TrayIcon::Start() {
     return ok;
 }
 
+void TrayIcon::SetStatus(bool haveLighting, const std::vector<std::string>& missing) {
+    {
+        std::lock_guard<std::mutex> lock(statusMutex_);
+        status_ = TrayStatusText(haveLighting, missing);
+        attention_ = !missing.empty() || !haveLighting;
+    }
+    if (impl_ && impl_->hwnd) PostMessageW(impl_->hwnd, kRefresh, 0, 0);
+}
+
 void TrayIcon::Notify(const std::string& title, const std::string& text) {
     if (!impl_ || !impl_->hwnd) return;
     NOTIFYICONDATAW d = impl_->Data();
-    d.uFlags = NIF_INFO;
+    d.uFlags = NIF_INFO | NIF_SHOWTIP;  // without it the tooltip stops showing
     d.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
     wcsncpy_s(d.szInfoTitle, Widen(title).c_str(), _TRUNCATE);
     wcsncpy_s(d.szInfo, Widen(text).c_str(), _TRUNCATE);
@@ -316,6 +366,7 @@ struct TrayIcon::Impl {};
 TrayIcon::TrayIcon() = default;
 TrayIcon::~TrayIcon() = default;
 bool TrayIcon::Start() { return false; }
+void TrayIcon::SetStatus(bool, const std::vector<std::string>&) {}
 void TrayIcon::Notify(const std::string&, const std::string&) {}
 bool TrayIcon::ShowGuiWindow() { return false; }
 
