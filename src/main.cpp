@@ -21,6 +21,7 @@
 #include "Config.h"
 #include "DeviceManager.h"
 #include "Effect.h"
+#include "GameLink.h"
 #include "Logger.h"
 #include "Platform.h"
 #include "SelfTest.h"
@@ -592,6 +593,9 @@ int RunBackground() {
         tray.Notify("ClosedRGB", "No startup lighting saved yet. Open ClosedRGB and choose \"Save as startup lighting\".");
     }
 
+    GameLink::Announce();
+    bool gameLit = false;
+
     // Follow the GUI: pause the USB lighting while it sends lighting itself,
     // and pick up the startup lighting again when it is saved or the GUI lets go.
     auto profileTime = [] {
@@ -659,7 +663,17 @@ int RunBackground() {
                 }
             }
         }
-        if (haveLighting) manager.UpdateEffects();
+        // While Dreamview sends a game's colour, it takes the place of the saved
+        // lighting. The effects keep their state, so the next UpdateEffects()
+        // brings them back.
+        GameLink::Signal game;
+        const bool linked = haveLighting && GameLink::Read(game);
+        if (linked != gameLit) {
+            gameLit = linked;
+            LOG_INFO((linked ? "Dreamview took over the lighting." : "Dreamview let go: saved lighting restored."));
+        }
+        if (linked) manager.ShowColor(game.color, game.warning);
+        else if (haveLighting) manager.UpdateEffects();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     LOG_INFO("Background mode stopping.");

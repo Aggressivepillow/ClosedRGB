@@ -263,6 +263,14 @@ void DeviceManager::UpdateEffects() {
     }
 }
 
+void DeviceManager::ShowColor(const Color& color, bool fullStrength) {
+    for (size_t i = 0; i < devices_.size() && i < currentEffects_.size(); ++i) {
+        const float k = fullStrength ? 1.0f : Clamp01(currentEffects_[i].brightness);
+        devices_[i]->SetColor(static_cast<uint8_t>(color.r * k + 0.5f), static_cast<uint8_t>(color.g * k + 0.5f),
+                              static_cast<uint8_t>(color.b * k + 0.5f));
+    }
+}
+
 Effect DeviceManager::GetEffect(int deviceIndex) const {
     if (deviceIndex < 0 || deviceIndex >= static_cast<int>(currentEffects_.size())) {
         return EffectManager::GetDefault();

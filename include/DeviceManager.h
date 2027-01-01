@@ -41,6 +41,9 @@ public:
     void SetEffect(int deviceIndex, const Effect& effect);
     void SetAllEffect(const Effect& effect);
     void UpdateEffects();
+    // One colour on every device for now, without touching saved colours or
+    // effects. Dimmed to each device's brightness unless `fullStrength`.
+    void ShowColor(const Color& color, bool fullStrength);
     Effect GetEffect(int deviceIndex) const;
 
     void SetBrightness(int deviceIndex, float brightness);
