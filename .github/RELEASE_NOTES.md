@@ -1,7 +1,6 @@
-# ClosedRGB 1.0.7
+# ClosedRGB 1.1.0
 
-- **`install.bat`** now lists what it will change and waits for a key press before doing it. Run from a source code folder, it says why it cannot install instead of failing.
-- The lighting programs are unchanged from 1.0.6 apart from the version number.
+- **Game colours:** the background program can now show the colours Dreamview sends from a game, a red missile warning and a shield level bar on the RAM, then returns to your saved lighting. See the README.
 - The audio option and sync groups do not work yet.
 
 This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.
@@ -32,4 +31,4 @@ Nothing else needs to be installed. The window needs your graphics card's normal
 
 Close any other RGB software first: Armoury Crate / Aura LightingService, RGB Fusion and iCUE. Also close AIDA64 if its LCD output is on, and turn off Windows Dynamic Lighting. Otherwise they will fight ClosedRGB.
 
-`ClosedRGB-v1.0.7-windows-x64.zip.sha256` holds the zip's SHA-256.
+`ClosedRGB-v1.1.0-windows-x64.zip.sha256` holds the zip's SHA-256.
