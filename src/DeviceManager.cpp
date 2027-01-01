@@ -251,23 +251,32 @@ void DeviceManager::SetAllEffect(const Effect& effect) {
 }
 
 void DeviceManager::UpdateEffects() {
-    for (size_t i = 0; i < devices_.size() && i < effectEngines_.size(); ++i) {
-        // Per-LED effects go to devices with addressable strips; the rest
-        // get one colour (first pattern colour, or Spin as a fade).
-        if (effectEngines_[i]->IsPatternEffect() && devices_[i]->SupportsPattern()) {
-            devices_[i]->SetPattern(effectEngines_[i]->UpdatePattern());
-            continue;
-        }
-        Color c = effectEngines_[i]->Update();
-        devices_[i]->SetColor(c.r, c.g, c.b);
-    }
+    for (size_t i = 0; i < devices_.size() && i < effectEngines_.size(); ++i) UpdateEffect(i);
 }
 
-void DeviceManager::ShowColor(const Color& color, bool fullStrength) {
-    for (size_t i = 0; i < devices_.size() && i < currentEffects_.size(); ++i) {
-        const float k = fullStrength ? 1.0f : Clamp01(currentEffects_[i].brightness);
-        devices_[i]->SetColor(static_cast<uint8_t>(color.r * k + 0.5f), static_cast<uint8_t>(color.g * k + 0.5f),
-                              static_cast<uint8_t>(color.b * k + 0.5f));
+void DeviceManager::UpdateEffect(size_t i) {
+    // Per-LED effects go to devices with addressable strips; the rest
+    // get one colour (first pattern colour, or Spin as a fade).
+    if (effectEngines_[i]->IsPatternEffect() && devices_[i]->SupportsPattern()) {
+        devices_[i]->SetPattern(effectEngines_[i]->UpdatePattern());
+        return;
+    }
+    Color c = effectEngines_[i]->Update();
+    devices_[i]->SetColor(c.r, c.g, c.b);
+}
+
+void DeviceManager::ShowGame(const GameLink::Signal& game) {
+    for (size_t i = 0; i < devices_.size() && i < effectEngines_.size(); ++i) {
+        if (game.hasBar && !game.warning && devices_[i]->GetType() == "DRAM") {
+            devices_[i]->SetPattern(GameLink::Bar(game.barColor, game.level, devices_[i]->GetLEDCount(), game.turned));
+        } else if (game.hasColor) {
+            const float k = game.warning ? 1.0f : Clamp01(currentEffects_[i].brightness);
+            devices_[i]->SetColor(static_cast<uint8_t>(game.color.r * k + 0.5f),
+                                  static_cast<uint8_t>(game.color.g * k + 0.5f),
+                                  static_cast<uint8_t>(game.color.b * k + 0.5f));
+        } else {
+            UpdateEffect(i);
+        }
     }
 }
 

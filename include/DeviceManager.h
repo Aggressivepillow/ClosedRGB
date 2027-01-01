@@ -7,6 +7,7 @@
 #include "Color.h"
 #include "Effect.h"
 #include "EffectEngine.h"
+#include "GameLink.h"
 #include "Profile.h"
 
 class DeviceManager {
@@ -41,9 +42,11 @@ public:
     void SetEffect(int deviceIndex, const Effect& effect);
     void SetAllEffect(const Effect& effect);
     void UpdateEffects();
-    // One colour on every device for now, without touching saved colours or
-    // effects. Dimmed to each device's brightness unless `fullStrength`.
-    void ShowColor(const Color& color, bool fullStrength);
+    // A game's signal for now, without touching saved colours or effects: the
+    // level bar on the RAM, the colour on the rest (dimmed to each device's
+    // brightness unless it is a warning). Devices with neither keep running
+    // their effect.
+    void ShowGame(const GameLink::Signal& game);
     Effect GetEffect(int deviceIndex) const;
 
     void SetBrightness(int deviceIndex, float brightness);
@@ -63,6 +66,7 @@ public:
 
 private:
     bool ValidIndex(int deviceIndex) const;
+    void UpdateEffect(std::size_t deviceIndex);
 
     std::vector<std::unique_ptr<RGBDevice>> devices_;
     std::vector<Color> defaultColors_;

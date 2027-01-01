@@ -1,6 +1,6 @@
 # ClosedRGB 1.1.0
 
-- **Game colours:** the background program can now show the colours Dreamview sends from a game, and a red missile warning, then returns to your saved lighting. See the README.
+- **Game colours:** the background program can now show the colours Dreamview sends from a game, a red missile warning and a shield level bar on the RAM, then returns to your saved lighting. See the README.
 - The audio option and sync groups do not work yet.
 
 This version passed its automated tests with simulated devices but has not been tried on real hardware. To upgrade, unzip it and run `install.bat`.

@@ -118,9 +118,9 @@ CLI commands: `list`, `color`, `hex`, `effect`, `effects`, `profile save|load`, 
 `save`, `load`, `detect`, `status`, `help`. Effect names with spaces work as typed (`effect Color Cycle`).
 
 ### Game colours from Dreamview
-[Dreamview](https://github.com/Aggressivepillow/Dreamview) can send the colour of the game on screen, or a red missile warning,
-to the startup (background) copy. While it does, every lighting device shows that colour (game colours at each device's saved
-brightness, a warning at full); a couple of seconds after it stops, your saved lighting is back. It needs saved startup lighting.
+[Dreamview](https://github.com/Aggressivepillow/Dreamview) can send the colour of the game on screen, a red missile warning
+and your ship shields to the startup (background) copy. While it does, the lighting devices show that colour (game colours at each
+device's saved brightness, a warning at full), and the RAM can show the shields as a level bar; a couple of seconds after it stops, your saved lighting is back. It needs saved startup lighting.
 The cooler screen is not affected, and while the window's "Show changes on my PC live" is on, only the RAM follows.
 The signal is a small named block of memory on this PC: no network, nothing saved on a device.
 

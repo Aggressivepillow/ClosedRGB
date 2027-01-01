@@ -663,7 +663,7 @@ int RunBackground() {
                 }
             }
         }
-        // While Dreamview sends a game's colour, it takes the place of the saved
+        // While Dreamview sends something from a game, it takes the place of the saved
         // lighting. The effects keep their state, so the next UpdateEffects()
         // brings them back.
         GameLink::Signal game;
@@ -672,7 +672,7 @@ int RunBackground() {
             gameLit = linked;
             LOG_INFO((linked ? "Dreamview took over the lighting." : "Dreamview let go: saved lighting restored."));
         }
-        if (linked) manager.ShowColor(game.color, game.warning);
+        if (linked) manager.ShowGame(game);
         else if (haveLighting) manager.UpdateEffects();
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }

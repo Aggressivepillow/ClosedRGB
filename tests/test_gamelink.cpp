@@ -5,11 +5,11 @@
 #include "GameLink.h"
 
 namespace {
-std::vector<std::uint8_t> Block(std::uint64_t tick, std::uint8_t flags = 0, std::uint32_t version = 1) {
+std::vector<std::uint8_t> Block(std::uint64_t tick, std::uint8_t flags = GameLink::kHasColor, std::uint32_t version = 1) {
     std::vector<std::uint8_t> b = {'D', 'V', 'P', 'C'};
     for (int i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>(version >> (8 * i)));
     for (int i = 0; i < 8; ++i) b.push_back(static_cast<std::uint8_t>(tick >> (8 * i)));
-    b.insert(b.end(), {10, 20, 30, flags});
+    b.insert(b.end(), {10, 20, 30, flags, 40, 50, 60, 255});
     return b;
 }
 
@@ -23,8 +23,26 @@ TEST(GameLinkTest, FreshBlockGivesColourAndWarning) {
     ASSERT_TRUE(Parse(Block(5000000000ull), 5000000100ull, s));
     EXPECT_EQ(s.color, Color(10, 20, 30));
     EXPECT_FALSE(s.warning);
-    ASSERT_TRUE(Parse(Block(5000000200ull, GameLink::kWarning), 5000000100ull, s));
+    ASSERT_TRUE(Parse(Block(5000000200ull, GameLink::kWarning | GameLink::kHasColor), 5000000100ull, s));
     EXPECT_TRUE(s.warning);
+}
+
+TEST(GameLinkTest, BarFieldsAndLeds) {
+    GameLink::Signal s;
+    ASSERT_TRUE(Parse(Block(1000, GameLink::kHasBar | GameLink::kTurned), 1000, s));
+    EXPECT_TRUE(s.hasBar && s.turned);
+    EXPECT_FALSE(s.hasColor);
+    EXPECT_EQ(s.barColor, Color(40, 50, 60));
+    EXPECT_FLOAT_EQ(s.level, 1.0f);
+
+    const Color blue(0, 0, 200), off(0, 0, 0);
+    const auto half = GameLink::Bar(blue, 0.5f, 8, false);
+    ASSERT_EQ(half.size(), 8u);
+    EXPECT_EQ(half[3], blue);
+    EXPECT_EQ(half[4], off);
+    EXPECT_EQ(GameLink::Bar(blue, 0.5f, 8, true)[7], blue);
+    EXPECT_EQ(GameLink::Bar(blue, 0.5625f, 8, false)[4], Color(0, 0, 100));
+    EXPECT_EQ(GameLink::Bar(blue, 0.0f, 8, false)[0], Color(0, 0, 50));
 }
 
 TEST(GameLinkTest, StaleEmptyOrForeignBlocksAreIgnored) {

@@ -1,5 +1,6 @@
 #include "GameLink.h"
 
+#include <algorithm>
 #include <cstring>
 
 #ifdef _WIN32
@@ -20,9 +21,29 @@ bool Parse(const std::uint8_t* data, std::size_t size, std::uint64_t nowMs, Sign
     if (written == 0 || (nowMs > written && nowMs - written > kFreshMs) ||
         (written > nowMs && written - nowMs > kFreshMs))
         return false;
+    const std::uint8_t flags = data[19];
+    out.hasColor = (flags & kHasColor) != 0;
     out.color = Color(data[16], data[17], data[18]);
-    out.warning = (data[19] & kWarning) != 0;
+    out.warning = (flags & kWarning) != 0;
+    out.hasBar = (flags & kHasBar) != 0;
+    out.barColor = Color(data[20], data[21], data[22]);
+    out.level = data[23] / 255.0f;
+    out.turned = (flags & kTurned) != 0;
     return true;
+}
+
+std::vector<Color> Bar(const Color& color, float level, int leds, bool turned) {
+    std::vector<Color> out(static_cast<std::size_t>(std::max(leds, 1)));
+    const float filled = std::min(std::max(level, 0.0f), 1.0f) * out.size();
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        float share = std::min(std::max(filled - i, 0.0f), 1.0f);
+        if (i == 0) share = std::max(share, 0.25f);
+        out[i] = Color(static_cast<std::uint8_t>(color.r * share + 0.5f),
+                       static_cast<std::uint8_t>(color.g * share + 0.5f),
+                       static_cast<std::uint8_t>(color.b * share + 0.5f));
+    }
+    if (turned) std::reverse(out.begin(), out.end());
+    return out;
 }
 
 #ifdef _WIN32
