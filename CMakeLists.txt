@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ClosedRGB VERSION 1.1.0 LANGUAGES C CXX)
+project(ClosedRGB VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -259,6 +259,7 @@ if(BUILD_TESTS)
         tests/test_ryujin.cpp
         tests/test_tray_art.cpp
         tests/test_gamelink.cpp
+        tests/test_statuslink.cpp
     )
     target_link_libraries(ClosedRGB_Tests PRIVATE
         ClosedRGB_Core

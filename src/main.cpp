@@ -22,6 +22,7 @@
 #include "DeviceManager.h"
 #include "Effect.h"
 #include "GameLink.h"
+#include "StatusLink.h"
 #include "Logger.h"
 #include "Platform.h"
 #include "SelfTest.h"
@@ -590,11 +591,39 @@ int RunBackground() {
     } else {
         LOG_WARN("No saved startup lighting. Nothing to restore.");
         if (!haveTray) return 1;
-        tray.Notify("ClosedRGB", "No startup lighting saved yet. Open ClosedRGB and choose \"Save as startup lighting\".");
+        tray.Notify("ClosedRGB", "No startup lighting saved yet. Open ClosedRGB or Dreamview and save your lighting.");
     }
 
     GameLink::Announce();
     bool gameLit = false;
+
+    // Readings for Dreamview, gathered only while it is looking.
+    StatusLink::Publisher status;
+    std::shared_ptr<HostSensors> statusSensors;
+    Clock::time_point lastStatus{};
+    int statusFrame = 0;
+    auto publish = [&] {
+        if (!statusSensors) statusSensors = HostSensors::Open();
+        const HostReadings host = statusSensors->Read();
+        CorsairCommanderCoreXT::Status commander;
+        bool haveCommander = false;
+        for (const auto& device : manager.GetDevices()) {
+            if (const auto* xt = dynamic_cast<const CorsairCommanderCoreXT*>(device.get())) {
+                commander = xt->GetStatus();
+                haveCommander = true;
+            }
+        }
+        const std::time_t t = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &t);
+#else
+        localtime_r(&t, &local);
+#endif
+        statusFrame = (statusFrame + 1) % 1000000;
+        status.Write(StatusLink::Text(host, haveCommander ? &commander : nullptr),
+                     StatsScreen(host, local, statusFrame).Rgb());
+    };
 
     // Follow the GUI: pause the USB lighting while it sends lighting itself,
     // and pick up the startup lighting again when it is saved or the GUI lets go.
@@ -666,6 +695,10 @@ int RunBackground() {
         // While Dreamview sends something from a game, it takes the place of the saved
         // lighting. The effects keep their state, so the next UpdateEffects()
         // brings them back.
+        if (now - lastStatus >= std::chrono::milliseconds(500)) {
+            lastStatus = now;
+            if (StatusLink::Watched()) publish();
+        }
         GameLink::Signal game;
         const bool linked = haveLighting && GameLink::Read(game);
         if (linked != gameLit) {

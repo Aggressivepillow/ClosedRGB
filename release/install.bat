@@ -33,7 +33,14 @@ if not defined OK (
     echo Install failed or was cancelled.
 ) else (
     echo ClosedRGB is installed and running. It will start at every login.
-    echo Click its icon in the taskbar's notification area to open the window.
+    if exist "%~dp0headless" (
+        echo Its controls are in Dreamview.
+        rem What an older source-code install left for this user.
+        del /q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\ClosedRGB.lnk" 2>nul
+        rmdir /s /q "%LOCALAPPDATA%\Programs\ClosedRGB" 2>nul
+    ) else (
+        echo Click its icon in the taskbar's notification area to open the window.
+    )
 )
 if "%RESULT%"=="3010" echo Restart Windows to finish installing PawnIO, which the RAM lighting needs.
 if "%RESULT%"=="2" echo PawnIO could not be installed, so RAM lighting and the CPU temperature are off. Get it from https://pawnio.eu
