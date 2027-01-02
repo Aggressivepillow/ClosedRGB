@@ -57,6 +57,13 @@ try {
             Where-Object { $_.Path -and (Split-Path $_.Path) -eq $installDir } | Stop-Process -Force
         Start-Sleep -Milliseconds 300
         Copy-Item $gui $installDir -Force
+    } elseif (Test-Path (Join-Path $Source "headless")) {
+        # Dreamview's copy comes without the window: take an earlier one away, and the tray icon with it.
+        $old = Join-Path $installDir "ClosedRGB_GUI.exe"
+        Get-Process -Name "ClosedRGB_GUI" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and (Split-Path $_.Path) -eq $installDir } | Stop-Process -Force
+        Start-Sleep -Milliseconds 300
+        if (Test-Path $old) { Remove-Item $old -Force }
     }
 
     # Before the start below, so the RAM works right away.

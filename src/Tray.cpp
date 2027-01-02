@@ -201,6 +201,10 @@ struct TrayIcon::Impl {
     }
 
     void Add() {
+        // Installed without the window (Dreamview is then the only front): no icon of its own.
+        // The hidden window stays, for waking from sleep.
+        std::wstring path, dir;
+        if (!GuiPath(path, dir)) return;
         NOTIFYICONDATAW d = Shown();
         d.uFlags |= NIF_MESSAGE;
         d.uCallbackMessage = kCallback;
